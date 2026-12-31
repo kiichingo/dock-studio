@@ -537,15 +537,26 @@ check("cho ăn thì dock chờ, ăn xong thì thôi", !p.busy)
         p.set(a, .sleep, 99); run(60); let bx = a.x, lo = p.lo; c.pointer(c.screenPoint(CGPoint(x: a.x, y: 35))); st.bounce["a:" + Store.finder] = 40; run(60); check("dock phồng, biểu tượng nhảy: thú vẫn đứng yên", a.x == bx && a.y == 0 && p.lo == lo && a.ground == p.ground(st)); st.bounce = [:]; c.pointer(NSPoint(x: 5, y: 900)); p.set(a, .idle, 1)
         a.y = 40; p.rest(); check("dock ẩn thì thú về mặt đất", a.y == 0)
         p.nap(a.id); run(120); check("ngủ thì nhắm mắt", a.act == .sleep && a.pose.eye < 0.1)
-        for k in PetKind.allCases.prefix(4) { p.adopt(k) }; check("tối đa ba con", p.list.count == 3 && p.actors.count == 3)
+        for k in [PetKind.chow, .black] { p.adopt(k) }; check("nuôi ba con", p.list.count == 3 && p.actors.count == 3)
         run(2); let di = watch(60 * 240); check("bốn phút đi lại: không giật, không lơ lửng, không ra khỏi dock", di.ok)
         var dong = 0; for _ in 0..<60 * 120 { run(1); let q = p.actors.filter { [.sit, .lie, .idle, .sleep].contains($0.act) }; for i in q.indices { for j in q.indices where j > i && abs(q[i].x - q[j].x) < 24 { dong += 1 } } }; check("hiếm khi đứng chồng lên nhau (\(dong * 100 / 7200)% thời gian)", dong < 1100)
         for q in PlayKind.menu { p.play(p.list[0].id, q); let w = watch(2400) { p.game == nil }; _ = watch(200); check("cả đàn chơi \(q.title)", w.ok && w.frames < 2000) }
         let id = p.list[2].id; p.release(id); check("trả về nhà", p.list.count == 2 && p.actor(id) == nil)
         var d = p.list[0]; for _ in 0..<500 { d.pass(3600, asleep: false) }; check("bỏ bê lâu vẫn sống", d.food >= 5 && d.joy >= 5 && d.rest >= 5)
-        p.hidden = true; check("ẩn thú", p.hit(CGPoint(x: a.x, y: a.ground + 12), st.k) == nil && c.petMenu(a).items.contains { $0.title == "Ẩn thú" } && p.mood[p.list[0].id] == "Đang ẩn")
+        p.hidden = true; check("ẩn thú", p.hit(CGPoint(x: a.x, y: a.ground + 12), st.k) == nil && c.petMenu(a).items.contains { $0.title == "Ẩn \(p.data(a.id)!.name)" } && p.mood[p.list[0].id] == "Đang ẩn")
         p.hidden = false; run(5); check("hiện lại", p.actors.allSatisfy { $0.placed && p.hit(CGPoint(x: $0.x, y: $0.ground + 12), st.k) != nil })
         Store.shared.saveNow(); let e = (try? Data(contentsOf: Store.dir.appendingPathComponent("config.json"))).flatMap { try? JSONDecoder().decode(Config.self, from: $0) }; check("lưu thú", e?.pets.map(\.name) == p.list.map(\.name))
+        run(300); if a.act == .play { p.endGame(cheer: false) }; p.set(a, .walk, 20); a.goal = p.hi; p.hover = a.id; run(90); let hx = a.x, zt = p.drawn(a, st.k), tip = CGPoint(x: a.x, y: a.ground + 45 * zt); let on = p.hit(tip, st.k) === a; run(60)
+        check("rê chuột: phóng to, đứng lại", zt > 1.5 && zt * 66 + a.ground < DockController.windowH && on && a.x == hx && p.actors.filter { $0.zoom > 1.01 }.count == 1)
+        p.hover = nil; run(90); check("rời chuột: thu về cỡ cũ", a.zoom == 1 && p.hit(tip, st.k) !== a)
+        let x = p.list[1], food = x.food; p.play(p.list[0].id, .ball); p.turn(x.id, on: false); run(60 * 40)
+        check("tắt riêng một con: con đó rời dock, con kia ở lại", p.actors.count == 1 && p.actor(x.id) == nil && p.game == nil && p.mood[x.id] == "Đang ẩn" && p.data(x.id)?.food == food && p.data(p.list[0].id)?.off == false)
+        let off = (try? JSONEncoder().encode(p.list)).flatMap { try? JSONDecoder().decode([PetData].self, from: $0) }; check("lưu con đang tắt", off?.map(\.off) == [false, true])
+        p.hidden = true; p.turn(x.id, on: true); run(5); check("bật lại một con", !p.hidden && p.actors.count == 2 && p.actor(x.id)?.placed == true)
+        for k in PetKind.allCases { p.adopt(k) }; check("nuôi tối đa \(Pets.limit) con", p.list.count == Pets.limit && p.actors.count == Pets.limit); run(2); check("đủ đàn đi lại không giật", watch(60 * 60).ok)
+        let no = PetData(kind: .chow, name: "Nô"), raw = (try? JSONEncoder().encode(no)) ?? Data(), o = (try? JSONSerialization.jsonObject(with: raw)) as? [String: Any]
+        check("Nô: lưu rồi đọc lại đúng, bản gốc đọc thành Corgi", (try? JSONDecoder().decode(PetData.self, from: raw)) == no && o?["kind"] as? String == "corgi")
+        check("Nô: đủ mảnh hình", ["head", "head-shut", "body", "leg", "legfar", "sit", "sit-shut", "tilt", "tilt-shut", "sulk", "sleep", "beg", "beg2", "belly", "belly2"].allSatisfy { PetArt.get(.chow, $0, 3) != nil })
     }
     /// Quay thử đúng vùng dock trong ba giây, không thu tiếng.
     private func recTest() {
@@ -580,7 +591,7 @@ extension AppDelegate: NSMenuDelegate {
         if m.items.count > 0 { m.addItem(.separator()) }
         for w in s.config.workspaces { m.act(w.name, w.symbol) { s.config.current = w.id }.state = w.id == s.config.current ? .on : .off }
         m.addItem(.separator())
-        if !Pets.shared.list.isEmpty { m.act(Pets.shared.hidden ? "Hiện thú" : "Ẩn thú", Pets.shared.hidden ? "eye" : "eye.slash") { Pets.shared.hidden.toggle() }; m.addItem(.separator()) }
+        if !Pets.shared.list.isEmpty { Pets.shared.menu(into: m); m.addItem(.separator()) }
         if Updater.shared.step == .found || Updater.shared.step == .ready { m.act("Có bản \(Updater.shared.release?.version ?? "")…", "arrow.down.circle") { AskWindow.shared.show(front: true) } }
         m.act("Cài đặt…", "gearshape") { self.openSettings() }.keyEquivalent = ","
         m.act("Thoát Dock Studio", "power") { NSApp.terminate(nil) }.keyEquivalent = "q"

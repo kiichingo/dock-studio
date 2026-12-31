@@ -240,9 +240,9 @@ final class DockController: NSObject {
         let edge = onScreen && xs && p.y >= -3 && p.y <= 3
         if !edge { edgeAt = nil; edgeSpent = false }
         if edge, full == .no { edgeReveal = true } else if edge, full == .space { nudge() }
-        else if edgeReveal && !(onScreen && p.x > state.x0 - 40 && p.x < state.x0 + state.total + 40 && p.y < top + 36) { edgeReveal = false }
+        else if edgeReveal && !(onScreen && p.x > state.x0 - 40 && p.x < state.x0 + state.total + 40 && p.y < top + 36), state.petHover == nil || Pets.shared.hit(p, state.k) == nil { edgeReveal = false }
         let pet = onScreen && shown && state.primary && !now ? Pets.shared.hit(p, state.k) : nil
-        if pet?.id != state.petHover { state.petHover = pet?.id }
+        if pet?.id != state.petHover { state.petHover = pet?.id; if state.primary { Pets.shared.hover = pet?.id }; state.frame &+= 1; wake() }
         let h = now ? slot(at: p.x)?.id : nil
         if h != state.hovered { state.hovered = h }
         if state.drag == nil { let ig = !now && pet == nil && holding == nil; if panel.ignoresMouseEvents != ig { panel.ignoresMouseEvents = ig } }
@@ -466,7 +466,7 @@ final class DockController: NSObject {
                 else { m.act("Chụp vùng", "rectangle.dashed") { Capture.shared.shot(.region) }; m.act("Chụp cả màn hình", "display") { Capture.shared.shot(.full) }; m.act("Quay vùng", "rectangle.dashed.badge.record") { Capture.shared.record(.region) }; m.act("Quay cả màn hình", "record.circle") { Capture.shared.record(.full) } }
                 m.addItem(.separator())
             }
-            if k == .pet, !Pets.shared.list.isEmpty { m.act(Pets.shared.hidden ? "Hiện thú" : "Ẩn thú", Pets.shared.hidden ? "eye" : "eye.slash") { Pets.shared.hidden.toggle() }; m.addItem(.separator()) }
+            if k == .pet, !Pets.shared.list.isEmpty { Pets.shared.menu(into: m); m.addItem(.separator()) }
             if k == .voice { m.act(Voice.shared.on ? "Dừng ghi âm" : "Bắt đầu ghi âm", "mic") { Voice.shared.toggle() }; m.addItem(.separator()) }
             if k == .quota {
                 Quota.shared.scan(); let i = NSMenuItem(title: "Dịch vụ", action: nil, keyEquivalent: ""), l = NSMenu(), on = QuotaService.chosen; l.autoenablesItems = false
@@ -491,7 +491,7 @@ final class DockController: NSObject {
             let w = NSMenuItem(title: "Thêm tiện ích", action: nil, keyEquivalent: ""); let sub = NSMenu()
             Mine.shared.scan(); for k in WidgetKind.allCases where !st.ws.widgets.contains(k) { sub.act(k.title, k.symbol) { st.ws.widgets.append(k) } }
             w.submenu = sub; w.image = NSImage(systemSymbolName: "plus.square", accessibilityDescription: nil); w.isEnabled = !sub.items.isEmpty; m.addItem(w)
-            if !Pets.shared.list.isEmpty { m.act(Pets.shared.hidden ? "Hiện thú" : "Ẩn thú", Pets.shared.hidden ? "eye" : "eye.slash") { Pets.shared.hidden.toggle() } }
+            if !Pets.shared.list.isEmpty { Pets.shared.menu(into: m) }
             let h = NSMenuItem(title: "Khi có cửa sổ che", action: nil, keyEquivalent: ""); let hs = NSMenu()
             for x in HideMode.allCases { hs.act(x.title, nil) { st.config.hideMode = x }.state = st.config.hideMode == x ? .on : .off }
             h.submenu = hs; h.image = NSImage(systemSymbolName: "macwindow.on.rectangle", accessibilityDescription: nil); m.addItem(h)
@@ -518,11 +518,11 @@ final class DockController: NSObject {
         m.act("Cho \(d?.name ?? "") ăn \(a.kind.food)", "fork.knife") { p.feed(a.id) }; let g = NSMenuItem(title: "Chơi", action: nil, keyEquivalent: ""), gs = NSMenu(); for q in PlayKind.menu { gs.act(q.title, q.symbol) { p.play(a.id, q) } }; g.submenu = gs; g.image = NSImage(systemSymbolName: PlayKind.ball.symbol, accessibilityDescription: nil); m.addItem(g); m.act("Vuốt ve", "hand.raised") { p.stroke(a.id) }
         m.act(a.act == .sleep ? "Gọi dậy" : "Cho ngủ", "moon") { p.nap(a.id) }; m.addItem(.separator())
         m.act("Xem \(d?.name ?? "")…", "pawprint") { p.selected = a.id; AppDelegate.shared.show(.pet, key: true) }
-        m.act("Ẩn thú", "eye.slash") { p.hidden = true }
+        m.act("Ẩn \(d?.name ?? "")", "eye.slash") { p.turn(a.id, on: false) }; p.menu(into: m)
         return m
     }
     func hold(_ a: PetActor, _ q: CGPoint) {
-        if holding == nil { if Pets.shared.game?.lead == a.id { Pets.shared.endGame(cheer: false) }; holding = a; a.cared = true; a.roll = 0; a.sink = 0; a.sinkTo = 0; Pets.shared.set(a, .held, 999); state.petHover = nil }
+        if holding == nil { if Pets.shared.game?.lead == a.id { Pets.shared.endGame(cheer: false) }; holding = a; a.cared = true; a.roll = 0; a.sink = 0; a.sinkTo = 0; Pets.shared.set(a, .held, 999); state.petHover = nil; Pets.shared.hover = nil }
         let g = Pets.shared.ground(state); if abs(q.x - a.x) > 2 { a.face(q.x > a.x ? 1 : -1, 0.25) }; a.x = q.x; a.ground = g; a.y = max(0, q.y - g - 34 * Pets.shared.scale(a, state.k)); wake()
     }
     func letGo() { guard let a = holding else { return }; holding = nil; a.vy = 0; Pets.shared.set(a, .fall, 9); pointer(NSEvent.mouseLocation); wake() }
@@ -648,7 +648,7 @@ final class DockContainer: NSView {
         m.update()
         c.menuOpen = true
         let x = (s.map { $0.x + $0.w / 2 } ?? pt(e).x) - m.size.width / 2
-        m.popUp(positioning: nil, at: NSPoint(x: x, y: (a.map { $0.ground + $0.y + 56 * Pets.shared.scale($0, c.state.k) } ?? DockController.margin + c.state.height + 8) + m.size.height), in: self)
+        m.popUp(positioning: nil, at: NSPoint(x: x, y: (a.map { $0.ground + $0.y + 56 * Pets.shared.drawn($0, c.state.k) } ?? DockController.margin + c.state.height + 8) + m.size.height), in: self)
         c.menuOpen = false; if AppDelegate.shared.docks.contains(where: { $0 === c }) { c.pointer(NSEvent.mouseLocation) }      // đổi màn hình lúc menu đang mở thì dock này đã bỏ
     }
     override func scrollWheel(with e: NSEvent) {
