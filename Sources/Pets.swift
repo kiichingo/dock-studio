@@ -324,13 +324,14 @@ struct PetPanel: Seen {
     var seen: some View {
         let p = Pets.shared
         VStack(alignment: .leading, spacing: 14) {
-            if let d = p.current, !adopting {
+            if let d = p.current, !adopting { current(d, p) } else { adoption(p) }
+        }.frame(width: 304)
+    }
+    // Tách khỏi `seen` vì cây view quá lớn khiến trình biên dịch không type-check nổi trong thời gian hợp lý.
+    @ViewBuilder private func current(_ d: PetData, _ p: Pets) -> some View {
                 ZStack(alignment: .bottom) {
                     LinearGradient(colors: [Color(hex: 0xBFE0EA), Color(hex: 0xE9F2DE)], startPoint: .top, endPoint: .bottom)
-                    Canvas { g, s in
-                        for (j, col) in [(0, UInt32(0xB4D3A0)), (1, 0x93C07B)] { var q: [P] = []; for i in 0...12 { q.append(pt(s.width * Double(i) / 12, s.height * (0.66 + 0.11 * Double(j)) + 7 * sin(Double(i) * 1.1 + Double(j) * 2))) }; var h = smooth(q, closed: false); h.addLine(to: pt(s.width, s.height)); h.addLine(to: pt(0, s.height)); g.fill(h, with: .color(Color(hex: col))) }
-                        for i in 0..<70 { let x = hash(i, 1) * s.width, y = s.height * (0.86 + 0.14 * hash(i, 2)); g.stroke(Path { $0.move(to: pt(x, y)); $0.addQuadCurve(to: pt(x + 3 * (hash(i, 3) - 0.5) * 2, y - 7 - 5 * hash(i, 4)), control: pt(x, y - 4)) }, with: .color(Color(hex: i % 2 == 0 ? 0x6FA35C : 0x5B8F4C)), lineWidth: 1.3) }
-                    }
+                    Canvas { g, s in grass(&g, s) }
                     PetPortrait(kind: d.kind, pose: p.mood[d.id] == "Đang ngủ" ? .sleep : p.mood[d.id] == "Thích lắm" ? .happy : .sit, young: 1 - d.growth, live: true, size: 128).padding(.bottom, 8)
                 }.frame(height: 160).clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 HStack(alignment: .firstTextBaseline) {
@@ -357,13 +358,16 @@ struct PetPanel: Seen {
                     if asking { Button("Trả về nhà \(d.name)?") { p.release(d.id); asking = false }.font(.system(size: 12)) } else { Button { asking = true } label: { Image(systemName: "house") }.buttonStyle(Ghost(pad: 6)).help("Trả về nhà").accessibilityLabel("Trả \(d.name) về nhà") }
                 }
                 HStack { Text("Cỡ thú").font(.system(size: 13)); Slider(value: $st.config.petSize, in: 0.7...1.5) }
-            } else {
+    }
+    private func grass(_ g: inout GraphicsContext, _ s: CGSize) {
+        for (j, col) in [(0, UInt32(0xB4D3A0)), (1, UInt32(0x93C07B))] { var q: [P] = []; for i in 0...12 { q.append(pt(Double(s.width) * Double(i) / 12, Double(s.height) * (0.66 + 0.11 * Double(j)) + 7 * sin(Double(i) * 1.1 + Double(j) * 2))) }; var h = smooth(q, closed: false); h.addLine(to: pt(s.width, s.height)); h.addLine(to: pt(0, s.height)); g.fill(h, with: .color(Color(hex: col))) }
+        for i in 0..<70 { let x = hash(i, 1) * s.width, y = s.height * (0.86 + 0.14 * hash(i, 2)); g.stroke(Path { $0.move(to: pt(x, y)); $0.addQuadCurve(to: pt(x + 3 * (hash(i, 3) - 0.5) * 2, y - 7 - 5 * hash(i, 4)), control: pt(x, y - 4)) }, with: .color(Color(hex: i % 2 == 0 ? 0x6FA35C : 0x5B8F4C)), lineWidth: 1.3) }
+    }
+    @ViewBuilder private func adoption(_ p: Pets) -> some View {
                 HStack { Text("Nhận nuôi").font(.system(size: 17, weight: .semibold)); Spacer(); if !p.list.isEmpty { Button("Quay lại") { adopting = false }.buttonStyle(Ghost(pad: 5)).font(.system(size: 13)) } }
                 LazyVGrid(columns: [GridItem(.fixed(146), spacing: 10), GridItem(.fixed(146))], spacing: 10) { ForEach(PetKind.allCases) { k in
                     Button { p.adopt(k); adopting = false } label: { VStack(spacing: 2) { PetPortrait(kind: k, size: 70); Text(k.title).font(.system(size: 13, weight: .medium)) }.frame(width: 146, height: 102) }.buttonStyle(Ghost(pad: 0)).background(Color(hex: 0xDCE8E2, 0.22), in: RoundedRectangle(cornerRadius: 12, style: .continuous)).accessibilityLabel("Nhận nuôi \(k.title)") } }
                 Text("Nuôi được tối đa ba con. Thú không bao giờ chết, chỉ đói và buồn.").font(.system(size: 12.5)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
-            }
-        }.frame(width: 304)
     }
     private func bar(_ t: String, _ v: Double, _ c: UInt32) -> some View {
         HStack(spacing: 10) { Text(t).font(.system(size: 13)).frame(width: 86, alignment: .leading); GeometryReader { q in ZStack(alignment: .leading) { Capsule().fill(.primary.opacity(0.12)); Capsule().fill(Color(hex: c)).frame(width: max(8, q.size.width * v / 100)) } }.frame(height: 8).animation(.snappy, value: v) }.accessibilityElement(children: .ignore).accessibilityLabel(t).accessibilityValue("\(Int(v)) phần trăm")

@@ -184,7 +184,7 @@ extension Pen {
         while true { let n = (i * 3 + 2) % 5, W = Ws[n] * k; if x + W > w - shape.radius { break }
             put("old\(n)", Art.oldFrame, x, top, pixel: px) { Art.oldHouse($0, n) }; let gap = 21 * k; if x + W + gap + 30 * k > w - shape.radius { break }
             // Dây đèn lồng giữa hai nhà
-            let a = pt(x + W + 1 * k, top - 24 * k), b = pt(x + W + gap - 1 * k, top - 24 * k); g.stroke(Path { $0.move(to: a); $0.addQuadCurve(to: b, control: pt((a.x + b.x) / 2, a.y + 6 * k)) }, with: c(0x2A1C14), lineWidth: 1.2 * k)
+            let a = pt(x + W + 1 * k, top - 24 * k), b = pt(x + W + gap - 1 * k, top - 24 * k); g.stroke(Path { $0.move(to: a); $0.addQuadCurve(to: b, control: pt(Double(a.x + b.x) / 2, Double(a.y) + 6 * k)) }, with: c(0x2A1C14), lineWidth: 1.2 * k)
             for j in 0..<2 { let u = 0.27 + 0.46 * Double(j), q = (i + j * 2) % 5, X = a.x + (b.x - a.x) * u, Y = a.y + (j == 0 ? 3 : 3.4) * k; glow(X, Y + 7 * k, 17 * k, ls[q], 0.42 + 0.14 * sin(t * 1.5 + Double(i + j))); put("lan\(q)", Art.lanternFrame, X, Y, 0.86, pixel: px, rot: 0.07 * sin(t * 1.1 + Double(i) + Double(j))) { Art.lantern($0, ls[q]) } }
             x += W + gap; i += 1 }
         for n in 0..<(small ? 1 : 5) { let s = stroll(150 + 30 * Double(n), 0.37 * Double(n) + 0.2), f = gait(Double(n) * 0.2, 1); put("folk\(n % 4)-\(f.0)", Art.folkFrame, s.x, top, 0.92, flip: s.flip, pixel: px, alpha: s.a) { Art.folk($0, n % 4, 1.4 * f.1) } }
