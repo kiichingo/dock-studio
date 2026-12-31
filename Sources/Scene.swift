@@ -24,8 +24,9 @@ struct Scene: Seen {
                 case .muc: shape.fill(Color(hex: 0x0D0E10)).overlay(shape.strokeBorder(.white.opacity(0.09)))
                 default:
                     // Hoạ tiết đứng yên theo màn hình, chỉ khuôn dock nở ra nên không phải vẽ lại khi phóng to.
-                    Backdrop.image(theme.id, k, h + up, wide: w > Self.small || x0 != 0)
-                        .frame(width: w > Self.small || x0 != 0 ? 3400 : Self.small, height: h + up).offset(x: -x0.rounded(.down)).frame(width: w, alignment: .topLeading).clipShape(shape)
+                    let tw = w > Self.small || x0 != 0 ? 3400.0 : Self.small
+                    Backdrop.image(theme.id, k, h + up, wide: tw == 3400)
+                        .frame(width: tw, height: h + up).offset(x: -x0.rounded(.down).clamped(0, max(0, tw - w))).frame(width: w, alignment: .topLeading).clipShape(shape)
                 }
             }
             .frame(width: w, height: h + up).offset(y: Self.head * k - up)
@@ -79,10 +80,13 @@ struct Backdrop: Seen {
     func v(_ c: [UInt32], _ s: CGSize) -> GraphicsContext.Shading { .linearGradient(Gradient(colors: c.map { Color(hex: $0) }), startPoint: .zero, endPoint: CGPoint(x: 0, y: s.height)) }
 
     var seen: some View {
-        Canvas { g, s in
-            let all = box(0, 0, s.width, s.height), H = s.height; var r = RNG(s: 91)
-            switch id {
-            case .quang: g.fill(all, with: v([0x1C1A15, 0x100F0C], s))
+        Canvas { g, s in paint(&g, s) }
+    }
+    // Tách khỏi `seen` vì closure quá dài khiến trình biên dịch không type-check nổi trong thời gian hợp lý.
+    private func paint(_ g: inout GraphicsContext, _ s: CGSize) {
+        let all = box(0, 0, s.width, s.height), H = s.height; var r = RNG(s: 91)
+        switch id {
+        case .quang: g.fill(all, with: v([0x1C1A15, 0x100F0C], s))
             case .phienda:
                 g.fill(all, with: v([0xDAD6CE, 0xC6C1B7], s))
                 for _ in 0..<3600 { let z = 0.5 + r.next() * r.next() * 2.4, a = r.next(); g.fill(oval(r.next() * s.width, r.next() * H, z, z * 0.7), with: .color(a < 0.45 ? Color(hex: 0x4B4742, 0.55) : a < 0.75 ? Color(hex: 0xFFFFFF, 0.7) : Color(hex: 0xA5705A, 0.5))) }
@@ -144,8 +148,7 @@ struct Backdrop: Seen {
             case .tet:
                 g.fill(all, with: v([0xFCEFE6, 0xF5D9CB], s)); let q = 15 * k
                 var y = 0.0, row = 0; while y < H + q { var x = row % 2 == 0 ? 0 : q; while x < s.width + q { for j in 1...3 { let z = q * Double(j) / 3; g.stroke(Path { p in p.addArc(center: CGPoint(x: x, y: y + q * 0.6), radius: z, startAngle: .degrees(180), endAngle: .degrees(360), clockwise: false) }, with: .color(Color(hex: 0xD9A05A, 0.3)), lineWidth: 0.8) }; x += q * 2 }; y += q * 0.62; row += 1 }
-            default: more(g, s, &r)
-            }
+        default: more(g, s, &r)
         }
     }
 
