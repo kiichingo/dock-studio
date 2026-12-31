@@ -1,0 +1,9 @@
+{
+  "uuid": "dock-studio@vodinhht20.github.io",
+  "name": "Dock Studio",
+  "description": "Dock có phong cảnh động, tiện ích và thú nuôi. Bản GNOME của Dock Studio cho macOS.",
+  "shell-version": ["46"],
+  "settings-schema": "org.gnome.shell.extensions.dock-studio",
+  "url": "https://github.com/kiichingo/dock-studio",
+  "version-name": "0.1"
+}
