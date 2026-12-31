@@ -3,8 +3,14 @@
 # FAST="-Onone -j8" ./build.sh: dựng nhanh để xem hình, không dùng để cài.
 set -e
 cd "${0:A:h}"
+# Không có Xcode thì dùng Command Line Tools với SDK 26: SDK 27 cần plugin macro chỉ có trong Xcode.
+if [[ ! -d ${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}/Platforms/MacOSX.platform && ! -d /Applications/Xcode.app ]]; then
+  export DEVELOPER_DIR=/Library/Developer/CommandLineTools
+  sdks=($DEVELOPER_DIR/SDKs/MacOSX26*.sdk(Nn)); SDK=${SDK:-$sdks[-1]}
+  [[ -d $SDK ]] || { echo "Cần Xcode 26 trở lên, hoặc Command Line Tools có SDK macOS 26."; exit 1 }
+fi
 export DEVELOPER_DIR=${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}
-SDK=$DEVELOPER_DIR/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk
+SDK=${SDK:-$DEVELOPER_DIR/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk}
 OUT=~/Library/Caches/ben-build; mkdir -p $OUT
 APP="$OUT/Dock Studio.app"
 rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
@@ -52,8 +58,8 @@ if [[ ! -f $OUT/AppIcon.icns || Sources/App.swift -nt $OUT/AppIcon.icns ]]; then
   iconutil -c icns $OUT/i.iconset -o $OUT/AppIcon.icns; rm -rf $OUT/i.iconset
 fi
 cp $OUT/AppIcon.icns "$APP/Contents/Resources/"
-cp Assets/shortcut/nhap-ghi-am.shortcut "$APP/Contents/Resources/"; cp -R Assets/pets "$APP/Contents/Resources/"; cp -R Assets/cast "$APP/Contents/Resources/"; cp Assets/fluent/LICENSE.txt "$APP/Contents/Resources/pets/LICENSE-fluent-emoji.txt"
-xattr -cr "$APP"
+cp Assets/shortcut/nhap-ghi-am.shortcut "$APP/Contents/Resources/"; cp -R Assets/pets "$APP/Contents/Resources/"; cp -R Assets/cast "$APP/Contents/Resources/"; cp -R Assets/widgets "$APP/Contents/Resources/"; cp Assets/fluent/LICENSE.txt "$APP/Contents/Resources/pets/LICENSE-fluent-emoji.txt"
+/usr/bin/xattr -cr "$APP"
 # Ký bằng chứng chỉ có sẵn thì quyền đã cấp (Trợ năng, quay màn hình, micro) còn nguyên sau mỗi lần cài.
 ID=${SIGN_ID:-$(security find-identity -v -p codesigning | awk '/Apple Development/ {print $2; exit}')}
 codesign --force --timestamp=none --sign "${ID:--}" "$APP"

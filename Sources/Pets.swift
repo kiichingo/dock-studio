@@ -9,11 +9,23 @@ struct PetData: Codable, Identifiable, Equatable {
     var food = 70.0, joy = 70.0, rest = 80.0
     var bond = 0.0          // thân thiết, chỉ tăng
     var born = Date(), seen = Date()
+    var off = false         // tắt riêng con này: không ở trên dock, các chỉ số đứng yên
 
     /// Lớn dần theo mức thân thiết: 0 là mới về, 1 là trưởng thành.
     var growth: Double { min(1, bond / 60) }
     var stage: String { growth < 0.35 ? "Còn nhỏ" : growth < 1 ? "Đang lớn" : "Trưởng thành" }
     var days: Int { max(1, (Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: born), to: Date()).day ?? 0) + 1) }
+    enum CodingKeys: String, CodingKey { case id, kind, breed, name, food, joy, rest, bond, born, seen, off }
+    init(kind: PetKind, name: String) { self.kind = kind; self.name = name }
+    /// Bản gốc gặp loại thú lạ sẽ bỏ cả tệp cấu hình, nên loại thêm sau ghi ở `breed` còn `kind` để loại gần nhất.
+    func encode(to e: Encoder) throws {
+        var c = e.container(keyedBy: CodingKeys.self); try c.encode(id, forKey: .id); try c.encode(kind.older ?? kind, forKey: .kind); if kind.older != nil { try c.encode(kind.rawValue, forKey: .breed) }
+        try c.encode(name, forKey: .name); try c.encode(food, forKey: .food); try c.encode(joy, forKey: .joy); try c.encode(rest, forKey: .rest); try c.encode(bond, forKey: .bond); try c.encode(born, forKey: .born); try c.encode(seen, forKey: .seen); if off { try c.encode(off, forKey: .off) }
+    }
+    init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self); id = try c.decode(String.self, forKey: .id); let k = try c.decode(PetKind.self, forKey: .kind); kind = (try c.decodeIfPresent(String.self, forKey: .breed)).flatMap(PetKind.init) ?? k
+        name = try c.decode(String.self, forKey: .name); food = try c.decode(Double.self, forKey: .food); joy = try c.decode(Double.self, forKey: .joy); rest = try c.decode(Double.self, forKey: .rest); bond = try c.decode(Double.self, forKey: .bond); born = try c.decode(Date.self, forKey: .born); seen = try c.decode(Date.self, forKey: .seen); off = try c.decodeIfPresent(Bool.self, forKey: .off) ?? false
+    }
     mutating func pass(_ s: Double, asleep: Bool) {
         food = (food - s / 360).clamped(5, 100); joy = (joy - s / 480).clamped(5, 100)
         rest = (rest + (asleep ? s / 24 : -s / 420)).clamped(5, 100)
@@ -30,6 +42,7 @@ final class PetActor: Identifiable {
     var pose: Pose, t = Double.random(in: 0...60), phase = 0.0, look = 0.0, blink = 3.0, wag = 0.3
     var sq = 0.0, sqv = 0.0                           // co giãn thân khi bật và đáp
     var roll = 0.0                                    // lộn vòng, 0 tới 1
+    var zoom = 1.0                                    // phóng to khi rê chuột, chỉ đổi hình vẽ chứ không đổi bước đi
     var sink = 0.0, sinkTo = 0.0                      // thụt xuống sau mép dock khi trốn tìm
     var rested = 9.0, home = 0.0                      // giây từ lần nhảy trước, chỗ đứng lúc bắt đầu chơi
     var hearts: [(x: Double, t: Double)] = []
@@ -47,34 +60,49 @@ extension PetKind { var fetches: Bool { cat || dog || self == .fox } }
     var mood: [String: String] = [:]
     @ObservationIgnored var actors: [PetActor] = []
     @ObservationIgnored var game: Game?
+    @ObservationIgnored var hover: String?            // con đang có chuột ở trên
     @ObservationIgnored private var acc = 0.0
     private var st: Store { Store.shared }
     var list: [PetData] { st.config.pets }
-    var current: PetData? { list.first { $0.id == selected } ?? list.first }
+    static let limit = 8
+    var shown: [PetData] { list.filter { !$0.off } }
+    var current: PetData? { list.first { $0.id == selected } ?? shown.first ?? list.first }
     func data(_ id: String) -> PetData? { st.config.pets.first { $0.id == id } }
     func actor(_ id: String) -> PetActor? { actors.first { $0.id == id } }
     private func edit(_ id: String, _ f: (inout PetData) -> Void) { if let i = st.config.pets.firstIndex(where: { $0.id == id }) { var d = st.config.pets[i]; f(&d); if d != st.config.pets[i] { st.config.pets[i] = d } } }
 
     /// Bù thời gian lúc Dock Studio không chạy: coi như thú ngủ một nửa, và không bao giờ kiệt sức.
-    func wakeUp() { for d in list { let s = min(86400 * 2, max(0, Date().timeIntervalSince(d.seen))); if s > 90 { edit(d.id) { $0.pass(s * 0.5, asleep: false); $0.pass(s * 0.5, asleep: true); $0.food = max($0.food, 15); $0.seen = Date() } } }; sync() }
+    func wakeUp() { for d in shown { let s = min(86400 * 2, max(0, Date().timeIntervalSince(d.seen))); if s > 90 { edit(d.id) { $0.pass(s * 0.5, asleep: false); $0.pass(s * 0.5, asleep: true); $0.food = max($0.food, 15); $0.seen = Date() } } }; sync() }
     /// Ẩn hay hiện cả đàn trên dock. Lúc ẩn thú được nghỉ, hiện lại thì bù thời gian đã qua.
     var hidden: Bool { get { st.config.petsHidden } set {
         guard newValue != st.config.petsHidden else { return }
         game = nil; for a in actors { a.placed = false; a.act = .idle; a.left = 1; a.hearts = []; a.cared = false; settle(a) }
-        if newValue { for d in list { edit(d.id) { $0.seen = Date() } } }; st.config.petsHidden = newValue; newValue ? refresh() : wakeUp() } }
+        if newValue { for d in shown { edit(d.id) { $0.seen = Date() } } }; st.config.petsHidden = newValue; newValue ? refresh() : wakeUp() } }
+    /// Tắt bật riêng một con. Lúc tắt, con đó nghỉ hẳn nên không đói hay buồn thêm.
+    func turn(_ id: String, on: Bool) {
+        guard let d = data(id), d.off == on else { return }
+        if game != nil { endGame(cheer: false) }; edit(id) { $0.off = !on; $0.seen = Date() }; if on, hidden { hidden = false }; sync()
+    }
+    /// Mục chọn trong các menu: đánh dấu từng con đang ở trên dock.
+    func menu(into m: NSMenu) {
+        guard !list.isEmpty else { return }
+        let i = NSMenuItem(title: "Thú trên dock", action: nil, keyEquivalent: ""), sub = NSMenu(); i.image = NSImage(systemSymbolName: "pawprint", accessibilityDescription: nil)
+        for d in list { let on = !d.off && !hidden; sub.act("\(d.name) (\(d.kind.title.lowercased()))", nil) { self.turn(d.id, on: true); if on { self.turn(d.id, on: false) } else if self.hidden { self.hidden = false } }.state = on ? .on : .off }
+        sub.addItem(.separator()); sub.act(hidden ? "Hiện cả đàn" : "Ẩn cả đàn", hidden ? "eye" : "eye.slash") { self.hidden.toggle() }; i.submenu = sub; m.addItem(i)
+    }
     func sync() {
-        actors.removeAll { a in !list.contains { $0.id == a.id } }
-        for d in list where actor(d.id) == nil { actors.append(PetActor(d)) }
+        actors.removeAll { a in !shown.contains { $0.id == a.id } }
+        for d in shown where actor(d.id) == nil { actors.append(PetActor(d)) }
         refresh()
     }
     private func refresh() { var m: [String: String] = [:]; for d in list { m[d.id] = text(d) }; if m != mood { mood = m } }
     private func text(_ d: PetData) -> String {
-        if hidden { return "Đang ẩn" }
+        if hidden || d.off { return "Đang ẩn" }
         guard let a = actor(d.id) else { return "" }
         switch a.act { case .sleep: return "Đang ngủ"; case .eat: return "Đang ăn"; case .play: return game?.kind.title ?? "Đang chơi"; case .held: return "Được bế"; case .happy: return "Thích lắm"; default: break }
         return d.food < 28 ? "Đói bụng" : d.rest < 22 ? "Buồn ngủ" : d.joy < 28 ? "Muốn chơi" : d.joy > 72 ? "Vui vẻ" : "Bình thường"
     }
-    func adopt(_ k: PetKind) { guard list.count < 3 else { return }; hidden = false; let d = PetData(kind: k, name: k.defaultName); st.config.pets.append(d); selected = d.id; sync(); set(actor(d.id)!, .happy, 2) }
+    func adopt(_ k: PetKind) { guard list.count < Pets.limit else { return }; hidden = false; let d = PetData(kind: k, name: k.defaultName); st.config.pets.append(d); selected = d.id; sync(); set(actor(d.id)!, .happy, 2) }
     func release(_ id: String) { st.config.pets.removeAll { $0.id == id }; sync() }
     func rename(_ id: String, _ n: String) { edit(id) { $0.name = String(n.prefix(16)) } }
 
@@ -86,7 +114,7 @@ extension PetKind { var fetches: Bool { cat || dog || self == .fox } }
         guard let a = actor(id), !found(id) else { return }
         for i in 0..<4 { a.hearts.append(([-13, 9, -3, 15][i], -Double(i) * 0.24)) }; care(id, joy: 9, bond: 1); a.cared = true
         // Mỗi lần một kiểu đáp lại: nhảy cẫng, cọ người, lăn một vòng
-        if a.act != .eat, a.act != .play { a.manner = (a.manner + 1) % 3; if a.manner == 2, a.kind != .capy, a.kind != .duck, !Motion.reduced { a.roll = 0.001 }; set(a, .happy, 2) }
+        if a.act != .eat, a.act != .play { a.manner = (a.manner + 1) % 3; if a.manner == 2, a.kind != .chow, a.kind != .capy, a.kind != .duck, !Motion.reduced { a.roll = 0.001 }; set(a, .happy, 2) }
     }
     func feed(_ id: String) {
         guard let a = actor(id), a.act != .eat else { return }
@@ -113,6 +141,14 @@ extension PetKind { var fetches: Bool { cat || dog || self == .fox } }
     @ObservationIgnored private(set) var size = 1.0          // tỉ lệ của dock
     func scale(_ a: PetActor) -> Double { scale(a, size) }
     func scale(_ a: PetActor, _ k: Double) -> Double { (Breed.all[a.kind]!.size) * 0.95 * k * st.config.petSize * (0.7 + 0.3 * (data(a.id)?.growth ?? 0)) }
+
+    /// Cỡ vẽ trên dock, gồm cả phần phóng to.
+    func drawn(_ a: PetActor, _ k: Double) -> Double { scale(a, k) * a.zoom }
+    /// Rê chuột thì mọi con hiện cùng một cỡ dễ nhìn, chừa chỗ cho tên ở trên. Đang chơi hay được bế thì giữ nguyên.
+    private func zoomTo(_ a: PetActor) -> Double {
+        guard hover == a.id, a.act != .play, a.act != .held, a.act != .fall else { return 1 }
+        return max(1, min(1.8, (DockController.windowH - a.ground - 24) / 66) / scale(a))
+    }
 
     static func lift(_ t: Theme) -> Double { switch t.id { case .beca: 28; case .giangsinh: 3; case .tau: 7; case .ben: 7; case .caurong: 10; case .daytoc: 8; default: 0 } }
     /// Thú luôn đi trên mép dock, sau hàng biểu tượng. Biểu tượng phồng hay nhảy không nhấc thú theo.
@@ -144,6 +180,9 @@ extension PetKind { var fetches: Bool { cat || dog || self == .fox } }
         a.t += dt; a.left -= dt; if a.y == 0 { a.rested += dt }
         if !a.placed { a.placed = true; a.x = spot(a); a.ground = base; a.home = a.x }
         a.hungry = (d?.food ?? 50) < 28
+        // Có chuột ở trên thì đứng lại cho xem.
+        let big = zoomTo(a); a.zoom += (big - a.zoom) * (1 - exp(-dt * 14)); if Motion.reduced || abs(big - a.zoom) < 0.005 { a.zoom = big }
+        if hover == a.id { if a.act == .walk || a.act == .run { set(a, .idle, 1) } else if [.idle, .sit, .lie].contains(a.act) { a.left = max(a.left, 0.6) } }
         if a.act != .play { a.home = a.x; a.sinkTo = 0 }
 
         var pose = Pose.Kind.stand, want = 0.0, look = 0.03 * sin(a.t * 0.9) + 0.05 * sin(a.t * 0.37 + 1)
@@ -155,7 +194,7 @@ extension PetKind { var fetches: Bool { cat || dog || self == .fox } }
         case .sleep: pose = .sleep; look = 0
         case .eat: pose = .eat; a.eaten = min(1, a.eaten + dt / 4.4); look = 0.09 * sin(a.t * 11)
         case .happy: pose = .happy
-            if a.manner == 1 { look += 0.2 * sin(a.t * 7) } else if a.roll == 0, a.left > 0.5, !Motion.reduced { jump(a, 95) }
+            if a.manner == 1 || a.kind == .chow { look += 0.2 * sin(a.t * 7) } else if a.roll == 0, a.left > 0.5, !Motion.reduced { jump(a, 95) }
         case .held, .fall: pose = .held
         case .walk, .run:
             let r = a.act == .run, gap = a.goal - a.x; pose = r ? .run : .walk
@@ -222,7 +261,7 @@ extension PetKind { var fetches: Bool { cat || dog || self == .fox } }
         default: set(a, .idle, .random(in: 1.5...4)) }
     }
 
-    func hit(_ p: CGPoint, _ k: Double) -> PetActor? { hidden ? nil : actors.last { a in let z = scale(a, k); return abs(p.x - a.x) < 27 * z && a.sink < 0.9 && p.y > a.ground + a.y - 1 && p.y < a.ground + a.y + 50 * z * (1 - a.sink * 0.6) } }
+    func hit(_ p: CGPoint, _ k: Double) -> PetActor? { hidden ? nil : (actors.filter { $0.id != hover } + actors.filter { $0.id == hover }).last { a in let z = drawn(a, k); return abs(p.x - a.x) < (a.zoom > 1.2 ? 20 : 27) * z && a.sink < 0.9 && p.y > a.ground + a.y - 1 && p.y < a.ground + a.y + 50 * z * (1 - a.sink * 0.6) } }
 }
 
 // MARK: - Vẽ trên dock
@@ -240,10 +279,11 @@ enum PetLayer {
     static func paint(_ g: GraphicsContext, _ a: PetActor, _ z: Double) {
         let d = Pets.shared.data(a.id), dir = a.turn
         let pop = min(1, (a.act == .eat ? a.eaten : 0) * 18)          // đồ ăn rơi xuống trước mặt
-        if a.act == .eat { g.scoped { l in l.scaleBy(x: dir, y: 1); l.translateBy(x: Breed.all[a.kind]!.reach + 6, y: -40 * (1 - pop) * (1 - pop)); foodArt(l, a.kind, 1 - a.eaten) } }
+        if a.act == .eat, a.kind != .chow { g.scoped { l in l.scaleBy(x: dir, y: 1); l.translateBy(x: Breed.all[a.kind]!.reach + 6, y: -40 * (1 - pop) * (1 - pop)); foodArt(l, a.kind, 1 - a.eaten) } }
         var c = Critter(kind: a.kind, pose: a.pose, t: a.t, phase: a.phase, look: a.look, wag: a.wag, young: 1 - (d?.growth ?? 0), res: z * Critter.unit * 2)
         if a.blink < 0, c.pose.eye > 0.3 { c.pose.eye = 0.05 }
         c.mouth = a.act == .happy || a.act == .play && !(Pets.shared.game?.kind == .ball && Pets.shared.game?.stage == 1) ? 1 : a.act == .eat ? (sin(a.t * 11) > 0 ? 1 : 0) : 0
+        c.food = a.act == .eat ? 1 - a.eaten : 0; c.sulk = (d?.joy ?? 50) < 28
         c.shadow = a.y < 2 && a.act != .held && a.roll == 0 && a.sink == 0
         g.scoped { l in
             if a.sq != 0 { l.scaleBy(x: 1 - a.sq * 0.55, y: 1 + a.sq) }
@@ -281,11 +321,14 @@ func foodArt(_ g: GraphicsContext, _ k: PetKind, _ left: Double) {
     g.scoped { l in
         if left < 0.98 { l.clip(to: box(-14 + 26 * (1 - left), -20, 40, 24)) }
         switch k {
-        case .tabby, .calico:
+        case .tabby, .calico, .gray, .british, .black:
             l.fill(SVG.path("M-9 -4 C-5 -9 4 -9 7.4 -4.2 L12.4 -8 L11.4 -3.8 L12.4 0 L7.4 -3 C4 0.6 -5 0.6 -9 -4 Z"), with: .linearGradient(Gradient(colors: [Color(hex: 0x7F98A8), Color(hex: 0xD9E4E8)]), startPoint: pt(0, -8), endPoint: pt(0, 0)))
             l.fill(oval(-5.8, -4.8, 0.9, 0.9), with: c(0x14181C)); for i in 0..<3 { l.stroke(Path { $0.addArc(center: pt(-1.4 + Double(i) * 2.6, -4), radius: 1.9, startAngle: .degrees(-60), endAngle: .degrees(60), clockwise: false) }, with: c(0x51697A, 0.8), lineWidth: 0.5) }; l.stroke(SVG.path("M-3.6 -6.6 C-2.8 -5 -2.8 -3 -3.6 -1.4"), with: c(0x51697A), lineWidth: 0.6)
         case .corgi, .phuquoc:
             l.fill(SVG.path("M-7 -5.4 C-10 -9.4 -13.4 -6 -10.8 -3.8 C-13.4 -1.6 -10 1.4 -7 -2.2 L7 -2.2 C10 1.4 13.4 -1.6 10.8 -3.8 C13.4 -6 10 -9.4 7 -5.4 Z"), with: .linearGradient(Gradient(colors: [Color(hex: 0xFFFDF4), Color(hex: 0xDCCDB0)]), startPoint: pt(0, -8), endPoint: pt(0, 0))); l.stroke(SVG.path("M-6 -4.4 L5 -4.4"), with: c(0xBFAE8E, 0.7), lineWidth: 0.5)
+        case .chow:
+            for i in 0..<14 { l.fill(oval(-6 + 12 * hash(i, 1), -7.4 - 2.4 * hash(i, 2), 1.5, 1.2), with: c([0x8A5530, 0xA66A3C, 0x74431F][i % 3])) }
+            l.fill(SVG.path("M-8.4 -7.4 L8.4 -7.4 L11 -0.8 C11 0.4 -11 0.4 -11 -0.8 Z"), with: .linearGradient(Gradient(colors: [Color(hex: 0xD8473F), Color(hex: 0x9E2723)]), startPoint: pt(0, -7), endPoint: pt(0, 0))); l.stroke(SVG.path("M-8.2 -7 L8.2 -7"), with: c(0xF08A80), style: StrokeStyle(lineWidth: 0.9, lineCap: .round))
         case .fox:
             for (x, y, q) in [(-5.0, -3.0, UInt32(0xC2263F)), (0.6, -3, 0xD9334C), (6, -3, 0xB11E36), (-2.2, -6.8, 0xD9334C), (3.4, -6.8, 0xC2263F)] { l.fill(oval(x, y, 3, 3), with: c(q)); l.fill(oval(x - 1, y - 1.1, 0.8, 0.7), with: c(0xFFFFFF, 0.7)) }; l.fill(SVG.path("M0 -9 C3 -13 7 -12.4 8 -10.4 C5 -8.6 2.4 -8.4 0 -9 Z"), with: c(0x4C9A4A))
         case .rabbit:
@@ -324,13 +367,14 @@ struct PetPanel: Seen {
     var seen: some View {
         let p = Pets.shared
         VStack(alignment: .leading, spacing: 14) {
-            if let d = p.current, !adopting {
+            if let d = p.current, !adopting { current(d, p) } else { adoption(p) }
+        }.frame(width: 304)
+    }
+    // Tách khỏi `seen` vì cây view quá lớn khiến trình biên dịch không type-check nổi trong thời gian hợp lý.
+    @ViewBuilder private func current(_ d: PetData, _ p: Pets) -> some View {
                 ZStack(alignment: .bottom) {
                     LinearGradient(colors: [Color(hex: 0xBFE0EA), Color(hex: 0xE9F2DE)], startPoint: .top, endPoint: .bottom)
-                    Canvas { g, s in
-                        for (j, col) in [(0, UInt32(0xB4D3A0)), (1, 0x93C07B)] { var q: [P] = []; for i in 0...12 { q.append(pt(s.width * Double(i) / 12, s.height * (0.66 + 0.11 * Double(j)) + 7 * sin(Double(i) * 1.1 + Double(j) * 2))) }; var h = smooth(q, closed: false); h.addLine(to: pt(s.width, s.height)); h.addLine(to: pt(0, s.height)); g.fill(h, with: .color(Color(hex: col))) }
-                        for i in 0..<70 { let x = hash(i, 1) * s.width, y = s.height * (0.86 + 0.14 * hash(i, 2)); g.stroke(Path { $0.move(to: pt(x, y)); $0.addQuadCurve(to: pt(x + 3 * (hash(i, 3) - 0.5) * 2, y - 7 - 5 * hash(i, 4)), control: pt(x, y - 4)) }, with: .color(Color(hex: i % 2 == 0 ? 0x6FA35C : 0x5B8F4C)), lineWidth: 1.3) }
-                    }
+                    Canvas { g, s in grass(&g, s) }
                     PetPortrait(kind: d.kind, pose: p.mood[d.id] == "Đang ngủ" ? .sleep : p.mood[d.id] == "Thích lắm" ? .happy : .sit, young: 1 - d.growth, live: true, size: 128).padding(.bottom, 8)
                 }.frame(height: 160).clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 HStack(alignment: .firstTextBaseline) {
@@ -339,7 +383,7 @@ struct PetPanel: Seen {
                 }
                 Text("\(d.kind.title), \(d.stage.lowercased()), ngày thứ \(d.days)").font(.system(size: 13)).foregroundStyle(Theme.dim).padding(.top, -10)
                 VStack(spacing: 8) { bar("No bụng", d.food, 0xE08A3C); bar("Vui vẻ", d.joy, 0xE4577A); bar("Khoẻ khoắn", d.rest, 0x4C9BD6) }
-                if p.hidden { Button { p.hidden = false } label: { Label("Hiện thú trên dock", systemImage: "eye").font(.system(size: 13, weight: .medium)).frame(maxWidth: .infinity) }.buttonStyle(Ghost(pad: 10)).background(.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 10, style: .continuous)) }
+                if p.hidden || d.off { Button { d.off ? p.turn(d.id, on: true) : (p.hidden = false) } label: { Label(d.off ? "Hiện \(d.name) trên dock" : "Hiện cả đàn trên dock", systemImage: "eye").font(.system(size: 13, weight: .medium)).frame(maxWidth: .infinity) }.buttonStyle(Ghost(pad: 10)).background(.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 10, style: .continuous)) }
                 else { HStack(spacing: 8) {
                     act("Cho ăn", "fork.knife") { p.feed(d.id) }; act("Chơi", PlayKind.ball.symbol, on: gaming) { gaming.toggle() }; act("Vuốt ve", "hand.raised") { p.stroke(d.id) }
                     act(p.mood[d.id] == "Đang ngủ" ? "Gọi dậy" : "Cho ngủ", "moon") { p.nap(d.id) }
@@ -349,21 +393,27 @@ struct PetPanel: Seen {
                             .buttonStyle(Ghost(pad: 8)).background(.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 10, style: .continuous)) } } }
                 }
                 Divider()
+                LazyVGrid(columns: Array(repeating: GridItem(.fixed(54), spacing: 8), count: 5), alignment: .leading, spacing: 8) {
+                    ForEach(p.list) { q in Button { p.selected = q.id; asking = false } label: { PetPortrait(kind: q.kind, size: 34).padding(4).opacity(q.off ? 0.35 : 1) }.buttonStyle(Ghost(pad: 0)).background(q.id == d.id ? Color.primary.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 9)).help(q.off ? "\(q.name) (đang ẩn)" : q.name).accessibilityLabel(q.off ? "\(q.name), đang ẩn" : q.name) }
+                    if p.list.count < Pets.limit { Button { adopting = true } label: { Image(systemName: "plus").font(.system(size: 15, weight: .medium)).frame(width: 42, height: 42) }.buttonStyle(Ghost(pad: 0)).background(.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 9)).help("Nhận nuôi thêm").accessibilityLabel("Nhận nuôi thêm") }
+                }
                 HStack(spacing: 8) {
-                    ForEach(p.list) { q in Button { p.selected = q.id; asking = false } label: { PetPortrait(kind: q.kind, size: 34).padding(4) }.buttonStyle(Ghost(pad: 0)).background(q.id == d.id ? Color.primary.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 9)).accessibilityLabel(q.name) }
-                    if p.list.count < 3 { Button { adopting = true } label: { Image(systemName: "plus").font(.system(size: 15, weight: .medium)).frame(width: 42, height: 42) }.buttonStyle(Ghost(pad: 0)).background(.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 9)).help("Nhận nuôi thêm").accessibilityLabel("Nhận nuôi thêm") }
+                    Toggle("Hiện \(d.name) trên dock", isOn: Binding(get: { !d.off }, set: { p.turn(d.id, on: $0) })).toggleStyle(.switch).controlSize(.small).font(.system(size: 13)).lineLimit(1)
                     Spacer()
-                    if !asking, !p.hidden { Button { p.hidden = true } label: { Image(systemName: "eye.slash") }.buttonStyle(Ghost(pad: 6)).help("Ẩn thú trên dock").accessibilityLabel("Ẩn thú trên dock") }
+                    if !asking, !p.hidden { Button { p.hidden = true } label: { Image(systemName: "eye.slash") }.buttonStyle(Ghost(pad: 6)).help("Ẩn cả đàn").accessibilityLabel("Ẩn cả đàn") }
                     if asking { Button("Trả về nhà \(d.name)?") { p.release(d.id); asking = false }.font(.system(size: 12)) } else { Button { asking = true } label: { Image(systemName: "house") }.buttonStyle(Ghost(pad: 6)).help("Trả về nhà").accessibilityLabel("Trả \(d.name) về nhà") }
                 }
                 HStack { Text("Cỡ thú").font(.system(size: 13)); Slider(value: $st.config.petSize, in: 0.7...1.5) }
-            } else {
+    }
+    private func grass(_ g: inout GraphicsContext, _ s: CGSize) {
+        for (j, col) in [(0, UInt32(0xB4D3A0)), (1, UInt32(0x93C07B))] { var q: [P] = []; for i in 0...12 { q.append(pt(Double(s.width) * Double(i) / 12, Double(s.height) * (0.66 + 0.11 * Double(j)) + 7 * sin(Double(i) * 1.1 + Double(j) * 2))) }; var h = smooth(q, closed: false); h.addLine(to: pt(s.width, s.height)); h.addLine(to: pt(0, s.height)); g.fill(h, with: .color(Color(hex: col))) }
+        for i in 0..<70 { let x = hash(i, 1) * s.width, y = s.height * (0.86 + 0.14 * hash(i, 2)); g.stroke(Path { $0.move(to: pt(x, y)); $0.addQuadCurve(to: pt(x + 3 * (hash(i, 3) - 0.5) * 2, y - 7 - 5 * hash(i, 4)), control: pt(x, y - 4)) }, with: .color(Color(hex: i % 2 == 0 ? 0x6FA35C : 0x5B8F4C)), lineWidth: 1.3) }
+    }
+    @ViewBuilder private func adoption(_ p: Pets) -> some View {
                 HStack { Text("Nhận nuôi").font(.system(size: 17, weight: .semibold)); Spacer(); if !p.list.isEmpty { Button("Quay lại") { adopting = false }.buttonStyle(Ghost(pad: 5)).font(.system(size: 13)) } }
-                LazyVGrid(columns: [GridItem(.fixed(146), spacing: 10), GridItem(.fixed(146))], spacing: 10) { ForEach(PetKind.allCases) { k in
-                    Button { p.adopt(k); adopting = false } label: { VStack(spacing: 2) { PetPortrait(kind: k, size: 70); Text(k.title).font(.system(size: 13, weight: .medium)) }.frame(width: 146, height: 102) }.buttonStyle(Ghost(pad: 0)).background(Color(hex: 0xDCE8E2, 0.22), in: RoundedRectangle(cornerRadius: 12, style: .continuous)).accessibilityLabel("Nhận nuôi \(k.title)") } }
-                Text("Nuôi được tối đa ba con. Thú không bao giờ chết, chỉ đói và buồn.").font(.system(size: 12.5)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
-            }
-        }.frame(width: 304)
+                LazyVGrid(columns: Array(repeating: GridItem(.fixed(96), spacing: 8), count: 3), spacing: 8) { ForEach(PetKind.allCases) { k in
+                    Button { p.adopt(k); adopting = false } label: { VStack(spacing: 2) { PetPortrait(kind: k, size: 58); Text(k.title).font(.system(size: 12, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8) }.frame(width: 96, height: 90) }.buttonStyle(Ghost(pad: 0)).background(Color(hex: 0xDCE8E2, 0.22), in: RoundedRectangle(cornerRadius: 12, style: .continuous)).accessibilityLabel("Nhận nuôi \(k.title)") } }
+                Text("Nuôi được tối đa \(Pets.limit) con, bật tắt riêng từng con. Thú không bao giờ chết, chỉ đói và buồn.").font(.system(size: 12.5)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
     }
     private func bar(_ t: String, _ v: Double, _ c: UInt32) -> some View {
         HStack(spacing: 10) { Text(t).font(.system(size: 13)).frame(width: 86, alignment: .leading); GeometryReader { q in ZStack(alignment: .leading) { Capsule().fill(.primary.opacity(0.12)); Capsule().fill(Color(hex: c)).frame(width: max(8, q.size.width * v / 100)) } }.frame(height: 8).animation(.snappy, value: v) }.accessibilityElement(children: .ignore).accessibilityLabel(t).accessibilityValue("\(Int(v)) phần trăm")

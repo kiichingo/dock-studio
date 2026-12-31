@@ -2,6 +2,17 @@
 
 Bản mới nhất ở trên cùng. Tải tại [trang phát hành](https://github.com/kiichingo/dock-studio/releases).
 
+## Chưa phát hành
+
+- Thêm Nô, bé Chow Chow đen: đi, chạy, ngồi nghiêng đầu, xin ăn, ngửa bụng khi được vuốt ve, ngủ phồng bong bóng mũi, giận dỗi khi lâu không được chơi.
+- Thêm mèo mướp xám, mèo Anh lông ngắn và mèo đen.
+- Rê chuột vào con thú thì nó đứng lại và phóng to.
+- Bật tắt riêng từng con thú, trong bảng thú hoặc menu chuột phải. Con đang tắt không đói hay buồn thêm. Nuôi được tám con thay vì ba.
+- Tiện ích tự nạp: mỗi tệp JSON hoặc script trong thư mục `widgets` là một thẻ trên dock.
+- Thẻ Hạn mức AI chọn được dịch vụ và thứ tự hiện: Claude, Codex, Antigravity, GitHub Copilot (qua `omp`), hoặc dịch vụ khác bằng script trong thư mục `quota`.
+- Sửa thẻ hạn mức không đọc được số từ Claude Code bản mới và Codex 0.139.
+- `build.sh` dựng được bằng Command Line Tools khi máy không có Xcode.
+
 ## 1.2.4 (31/12/2026)
 
 - Sửa lỗi nền và cảnh lệch khỏi icon khi dock gần đầy màn hình, nhất là lúc chọn More Space.

@@ -106,6 +106,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self?.docks.forEach { if $0.overview != o { $0.overview = o } } }
         every(2) { if self.uses(.system) { SystemStats.shared.tick() } }
         every(2) { if self.uses(.music), !self.fakeMouse || ProcessInfo.processInfo.environment["BEN_MEDIA"] == "nghe" { let a = CACurrentMediaTime(); Music.shared.listen(); if ProcessInfo.processInfo.environment["BEN_LOG"] != nil { print("NGHE", String(format: "%.2f ms", (CACurrentMediaTime() - a) * 1000), Music.shared.title, Music.shared.playing, Music.shared.source?.name ?? ""); fflush(stdout) } } }
+        every(5) { [weak self] in self?.refreshMine() }
         every(0.8) { if self.uses(.clipboard) { Clipboard.shared.tick() } }
         every(60) { Updater.shared.tick() }; DispatchQueue.main.asyncAfter(deadline: .now() + 20) { Updater.shared.tick() }
         every(30) { [weak self] in self?.refreshWidgets(); Trash.shared.tick(); Agenda.shared.reload(); self?.docks.forEach { $0.minuteTick() } }
@@ -136,7 +137,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             if let k = ["ngay": "\r", "sau": "\u{1b}"][env["BEN_ASK"]!] { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { AskWindow.shared.press(k) }; DispatchQueue.main.asyncAfter(deadline: .now() + 8) { print("BUOC CAP NHAT", Updater.shared.step); fflush(stdout) } } } }
         if env["BEN_UPDATE"] != nil { Task { @MainActor in let u = Updater.shared; print("BAN", Updater.current, "tu cai:", u.canInstall); await u.check(); print("HOI", u.step); await u.load(); print("TAI", u.step); fflush(stdout); if env["BEN_UPDATE"] == "cai" { u.install() } else { exit(0) } } }
         if let t = env["BEN_SNDTEST"] { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.soundTest(t) } }
-        if let id = env["BEN_MOUSE"] { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { if let c = self.docks.first, let s = c.slot(id: id) { c.pointer(NSPoint(x: c.panel.frame.minX + s.x + s.w / 2, y: c.panel.frame.minY + 35)) } } }
+        if let id = env["BEN_MOUSE"] { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { if let c = self.docks.first, let s = c.slot(id: id) { c.pointer(NSPoint(x: c.panel.frame.minX + CGFloat(s.x + s.w / 2), y: c.panel.frame.minY + 35)) } } }
         if env["BEN_LOG"] != nil { DispatchQueue.main.asyncAfter(deadline: .now() + 3) { for w in NSApp.windows where w.isVisible && w.frame.height > 60 { print("WIN", w.windowNumber, w.title); fflush(stdout) } } }
         if let p = env["BEN_PET"] { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { for a in Pets.shared.actors { switch p { case "eat": Pets.shared.feed(a.id); case "play": Pets.shared.play(a.id); case let q where q.contains(","): if a === Pets.shared.actors[0] { for (i, x) in q.split(separator: ",").enumerated() { DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 6) { print("CHOI", x); fflush(stdout); switch x { case "eat": Pets.shared.feed(a.id); case "love": Pets.shared.stroke(a.id); default: if let k = PlayKind(rawValue: String(x)) { Pets.shared.play(a.id, k) } } } } }; case "sleep": Pets.shared.nap(a.id); case "love": Pets.shared.stroke(a.id); default: break } } } }
         if env["BEN_FPS"] != nil { DispatchQueue.main.asyncAfter(deadline: .now() + 4) { guard let c = self.docks.first else { return }; let n = c.frames, m = c.state.frame, u = clock(); c.worst = 0; c.slow = 0; DispatchQueue.main.asyncAfter(deadline: .now() + 6) { print(String(format: "nhịp %.0f, vẽ %.0f hình/giây, CPU %.1f%%, khung chậm nhất %.0f ms, %d khung trễ", Double(c.frames - n) / 6, Double(c.state.frame - m) / 6, Double(clock() - u) / 1e6 / 6 * 100, c.worst * 1000, c.slow)); fflush(stdout) } } }
@@ -194,12 +195,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if ProcessInfo.processInfo.environment["BEN_HOME"] == nil { guard (try? p.run()) != nil else { return } }      // lúc thử thì chỉ thoát, không mở app thật
         relaunching = true; NSApp.terminate(nil)
     }
-    func applicationWillTerminate(_ n: Notification) { Store.shared.saveNow(); if !relaunching { SystemDock.restore() } }
+    func applicationWillTerminate(_ n: Notification) { Mine.shared.stop(); Store.shared.saveNow(); if !relaunching { SystemDock.restore() } }
     func applicationShouldHandleReopen(_ s: NSApplication, hasVisibleWindows f: Bool) -> Bool { openSettings(); return false }
 
     private func every(_ t: Double, _ f: @escaping () -> Void) { let x = Timer(timeInterval: t, repeats: true) { _ in f() }; x.tolerance = t * 0.2; RunLoop.main.add(x, forMode: .common); timers.append(x) }
     private func uses(_ k: WidgetKind) -> Bool { Store.shared.ws.widgets.contains(k) || Arranger.shared.editing && k != .clipboard }
-    private func refreshWidgets() { if uses(.weather) { Weather.shared.tick() }; if uses(.system) { SystemStats.shared.tick() }; if uses(.quota), !fakeMouse || ProcessInfo.processInfo.environment["BEN_QUOTA"] != nil { Quota.shared.tick() } }
+    /// Mở bảng chọn chỉ liệt kê tệp; tệp chỉ được chạy khi thẻ đã nằm trên dock.
+    private func refreshMine() { let l = Store.shared.ws.widgets.compactMap(\.mine); if !l.isEmpty || Arranger.shared.editing { Mine.shared.tick(l) } }
+    private func refreshWidgets() { refreshMine(); if uses(.weather) { Weather.shared.tick() }; if uses(.system) { SystemStats.shared.tick() }; if uses(.quota), !fakeMouse || ProcessInfo.processInfo.environment["BEN_QUOTA"] != nil { Quota.shared.tick() } }
     let fakeMouse = ProcessInfo.processInfo.environment["BEN_MOUSE"] != nil
     private func moved() { if fakeMouse { return }; let p = NSEvent.mouseLocation; docks.forEach { $0.pointer(p) } }
     /// Những phần cấu hình làm đổi bố cục dock.
@@ -360,6 +363,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         var ok = true; for k in WidgetKind.allCases { s.ws.widgets = [k]; var last = 0.0; for n in k.sizes { s.ws.setSpan(k, n); c.rebuild(); let w = c.slot(id: "w:" + k.rawValue)!.w; ok = ok && w > last; last = w } }; check("mọi cỡ đều đổi bề rộng", ok)
         s.ws.widgets = [.music]; s.ws.setSpan(.music, 1); c.rebuild(); p = mid(.music); v.mouseDown(with: ev(.leftMouseDown, p)); v.mouseUp(with: ev(.leftMouseUp, p)); check("thẻ 1×1 bấm mở bảng", Popup.shared.isOpen); Popup.shared.close()
         let old = #"{"id":"x","name":"a","symbol":"star","apps":[],"folders":[],"widgets":["music"]}"#; check("đọc cấu hình cũ", (try? JSONDecoder().decode(Workspace.self, from: Data(old.utf8)))?.span(.music) == 3)
+        var mw = Workspace(name: "a", symbol: "star", apps: [], folders: [], widgets: [.mine("a.sh"), .music, .mine("b.json"), .clock]); mw.setSpan(.mine("a.sh"), 4)
+        let md = (try? JSONEncoder().encode(mw)) ?? Data(), mj = (try? JSONSerialization.jsonObject(with: md)) as? [String: Any]
+        check("thẻ tự nạp lưu rồi đọc lại đúng thứ tự, bản gốc vẫn đọc được", (try? JSONDecoder().decode(Workspace.self, from: md)) == mw && mj?["widgets"] as? [String] == ["music", "clock"])
+        check("đọc dữ liệu thẻ tự nạp", MineData.read(Data(##"{"value":42,"progress":3,"color":"#FF0000"}"##.utf8), json: true).map { $0.value == "42" && $0.progress == 1 && $0.color == 0xFF0000 } == true && MineData.read(Data("7 đơn\nhôm nay".utf8), json: false)?.note == "hôm nay" && MineData.read(Data("{hỏng".utf8), json: false) == nil)
         s.ws.widgets = [.music, .pet]; s.ws.spans = nil; c.rebuild()
         let l = [(17, 2, 2026), (6, 2, 2027), (25, 7, 2025), (31, 12, 2026)].map { Lunar.of(day: $0.0, month: $0.1, year: $0.2) }
         check("âm lịch: Tết 2026, Tết 2027, tháng sáu nhuận, hôm 31/12/2026", l.map { "\($0.day)/\($0.month)\($0.leap ? "n" : "")" } == ["1/1", "1/1", "1/6n", "23/11"])
@@ -371,9 +378,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let w = Quota.readClaude("You are currently using your subscription\n\nCurrent session: 12% used · resets 3:30pm \(z)\nCurrent week (all models): 45.5% used · resets Jan 3 at 9am \(z)\nCurrent week (Sonnet only): 3% used\n\nLast 24h", now: now)
         check("hạn mức Claude: đọc ba dòng", w.map(\.name) == ["Phiên 5 giờ", "Tuần này", "Tuần này, Sonnet"] && w.map(\.used) == [12, 45.5, 3])
         check("hạn mức Claude: giờ làm mới", w.first?.resets == now + 9000 && w[1].resets == c.date(from: DateComponents(year: 2027, month: 1, day: 3, hour: 9)) && w[2].resets == nil)
+        check("hạn mức Claude: danh sách khối, ngày có năm", Quota.resultText(Data(#"[{"type":"system"},{"type":"result","result":"abc"}]"#.utf8)) == "abc" && Quota.resultText(Data(#"{"result":"x"}"#.utf8)) == "x" && Quota.when("Jan 3, 2027 at 5am (Asia/Saigon)", now) == Quota.when("Jan 3 at 5am (Asia/Saigon)", now) && Quota.when("Jan 3, 2027 at 5am (Asia/Saigon)", now) != nil)
         check("hạn mức Claude: chưa đăng nhập thì trống", Quota.readClaude("Estimated cost:        $0.0000\nUsage:                 0 input, 0 output").isEmpty)
         let j = try! JSONSerialization.jsonObject(with: Data(#"{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":6,"windowDurationMins":300,"resetsAt":1798875117},"secondary":{"usedPercent":71,"windowDurationMins":10080,"resetsAt":1798975117}}}}"#.utf8)) as! [String: Any], q = Quota.readCodex(j)
         check("hạn mức Codex", q.kind == .ok && q.windows.map(\.name) == ["Phiên 5 giờ", "Tuần này"] && q.tight(now)?.used == 71 && q.tight(Date(timeIntervalSince1970: 1_799_000_000)) == nil)
+        let ag = Quota.readAgy("Gemini Models\tWeekly Limit Remaining\t54%\t2027-01-02T23:03:31Z\nGemini Models\tFive Hour Limit Remaining\t100%\t2026-12-31T16:06:40Z\n")
+        check("hạn mức Antigravity: đổi phần còn lại ra phần đã dùng", ag.map(\.name) == ["Phiên 5 giờ", "Tuần này"] && ag.map(\.used) == [0, 46] && ag[1].resets == Date(timeIntervalSince1970: 1798931011) && Quota.readAgy("Please log in").isEmpty)
+        let oj = try! JSONSerialization.jsonObject(with: Data(#"{"reports":[{"provider":"github-copilot","limits":[{"label":"AI Credits","window":{"id":"monthly","resetsAt":1798761600000},"amount":{"usedFraction":0.25}}]}]}"#.utf8)) as! [String: Any], oq = Quota.readOmp(oj, "github-copilot")
+        check("hạn mức Copilot", oq.windows == [QuotaWindow(name: "AI Credits tháng này", used: 25, resets: Date(timeIntervalSince1970: 1798761600))] && Quota.readOmp(["reports": []], "github-copilot").kind == .signedOut)
+        let cq = Quota.readCustom(Data(##"{"title":"Kimi","color":"#112233","page":"file:///x","windows":[{"name":"Tuần","used":140,"resets":1798761600}]}"##.utf8))
+        check("hạn mức tự thêm", cq?.title == "Kimi" && cq?.color == 0x112233 && cq?.page == nil && cq?.windows.first?.used == 100 && Quota.readCustom(Data("x".utf8)) == nil)
+        let was = QuotaService.chosen; Store.shared.config.quotas = ["claude", "la", "my:a.sh", "copilot"]; Quota.shared.raise(.copilot)
+        check("chọn dịch vụ hạn mức: bỏ tên lạ, đổi thứ tự", QuotaService.chosen == [.claude, .copilot, .custom("a.sh")]); Store.shared.config.quotas = was.map(\.rawValue)
         check("hạn mức Codex: chưa đăng nhập", Quota.readCodex(["error": ["message": "Not logged in"]]).kind == .signedOut)
     }
     private func paceTest(_ check: (String, Bool) -> Void) {
@@ -521,15 +537,26 @@ check("cho ăn thì dock chờ, ăn xong thì thôi", !p.busy)
         p.set(a, .sleep, 99); run(60); let bx = a.x, lo = p.lo; c.pointer(c.screenPoint(CGPoint(x: a.x, y: 35))); st.bounce["a:" + Store.finder] = 40; run(60); check("dock phồng, biểu tượng nhảy: thú vẫn đứng yên", a.x == bx && a.y == 0 && p.lo == lo && a.ground == p.ground(st)); st.bounce = [:]; c.pointer(NSPoint(x: 5, y: 900)); p.set(a, .idle, 1)
         a.y = 40; p.rest(); check("dock ẩn thì thú về mặt đất", a.y == 0)
         p.nap(a.id); run(120); check("ngủ thì nhắm mắt", a.act == .sleep && a.pose.eye < 0.1)
-        for k in PetKind.allCases.prefix(4) { p.adopt(k) }; check("tối đa ba con", p.list.count == 3 && p.actors.count == 3)
+        for k in [PetKind.chow, .black] { p.adopt(k) }; check("nuôi ba con", p.list.count == 3 && p.actors.count == 3)
         run(2); let di = watch(60 * 240); check("bốn phút đi lại: không giật, không lơ lửng, không ra khỏi dock", di.ok)
         var dong = 0; for _ in 0..<60 * 120 { run(1); let q = p.actors.filter { [.sit, .lie, .idle, .sleep].contains($0.act) }; for i in q.indices { for j in q.indices where j > i && abs(q[i].x - q[j].x) < 24 { dong += 1 } } }; check("hiếm khi đứng chồng lên nhau (\(dong * 100 / 7200)% thời gian)", dong < 1100)
         for q in PlayKind.menu { p.play(p.list[0].id, q); let w = watch(2400) { p.game == nil }; _ = watch(200); check("cả đàn chơi \(q.title)", w.ok && w.frames < 2000) }
         let id = p.list[2].id; p.release(id); check("trả về nhà", p.list.count == 2 && p.actor(id) == nil)
         var d = p.list[0]; for _ in 0..<500 { d.pass(3600, asleep: false) }; check("bỏ bê lâu vẫn sống", d.food >= 5 && d.joy >= 5 && d.rest >= 5)
-        p.hidden = true; check("ẩn thú", p.hit(CGPoint(x: a.x, y: a.ground + 12), st.k) == nil && c.petMenu(a).items.contains { $0.title == "Ẩn thú" } && p.mood[p.list[0].id] == "Đang ẩn")
+        p.hidden = true; check("ẩn thú", p.hit(CGPoint(x: a.x, y: a.ground + 12), st.k) == nil && c.petMenu(a).items.contains { $0.title == "Ẩn \(p.data(a.id)!.name)" } && p.mood[p.list[0].id] == "Đang ẩn")
         p.hidden = false; run(5); check("hiện lại", p.actors.allSatisfy { $0.placed && p.hit(CGPoint(x: $0.x, y: $0.ground + 12), st.k) != nil })
         Store.shared.saveNow(); let e = (try? Data(contentsOf: Store.dir.appendingPathComponent("config.json"))).flatMap { try? JSONDecoder().decode(Config.self, from: $0) }; check("lưu thú", e?.pets.map(\.name) == p.list.map(\.name))
+        run(300); if a.act == .play { p.endGame(cheer: false) }; p.set(a, .walk, 20); a.goal = p.hi; p.hover = a.id; run(90); let hx = a.x, zt = p.drawn(a, st.k), tip = CGPoint(x: a.x, y: a.ground + 45 * zt); let on = p.hit(tip, st.k) === a; run(60)
+        check("rê chuột: phóng to, đứng lại", zt > 1.5 && zt * 66 + a.ground < DockController.windowH && on && a.x == hx && p.actors.filter { $0.zoom > 1.01 }.count == 1)
+        p.hover = nil; run(90); check("rời chuột: thu về cỡ cũ", a.zoom == 1 && p.hit(tip, st.k) !== a)
+        let x = p.list[1], food = x.food; p.play(p.list[0].id, .ball); p.turn(x.id, on: false); run(60 * 40)
+        check("tắt riêng một con: con đó rời dock, con kia ở lại", p.actors.count == 1 && p.actor(x.id) == nil && p.game == nil && p.mood[x.id] == "Đang ẩn" && p.data(x.id)?.food == food && p.data(p.list[0].id)?.off == false)
+        let off = (try? JSONEncoder().encode(p.list)).flatMap { try? JSONDecoder().decode([PetData].self, from: $0) }; check("lưu con đang tắt", off?.map(\.off) == [false, true])
+        p.hidden = true; p.turn(x.id, on: true); run(5); check("bật lại một con", !p.hidden && p.actors.count == 2 && p.actor(x.id)?.placed == true)
+        for k in PetKind.allCases { p.adopt(k) }; check("nuôi tối đa \(Pets.limit) con", p.list.count == Pets.limit && p.actors.count == Pets.limit); run(2); check("đủ đàn đi lại không giật", watch(60 * 60).ok)
+        let no = PetData(kind: .chow, name: "Nô"), raw = (try? JSONEncoder().encode(no)) ?? Data(), o = (try? JSONSerialization.jsonObject(with: raw)) as? [String: Any]
+        check("Nô: lưu rồi đọc lại đúng, bản gốc đọc thành Corgi", (try? JSONDecoder().decode(PetData.self, from: raw)) == no && o?["kind"] as? String == "corgi")
+        check("Nô: đủ mảnh hình", ["head", "head-shut", "body", "leg", "legfar", "sit", "sit-shut", "tilt", "tilt-shut", "sulk", "sleep", "beg", "beg2", "belly", "belly2"].allSatisfy { PetArt.get(.chow, $0, 3) != nil })
     }
     /// Quay thử đúng vùng dock trong ba giây, không thu tiếng.
     private func recTest() {
@@ -564,7 +591,7 @@ extension AppDelegate: NSMenuDelegate {
         if m.items.count > 0 { m.addItem(.separator()) }
         for w in s.config.workspaces { m.act(w.name, w.symbol) { s.config.current = w.id }.state = w.id == s.config.current ? .on : .off }
         m.addItem(.separator())
-        if !Pets.shared.list.isEmpty { m.act(Pets.shared.hidden ? "Hiện thú" : "Ẩn thú", Pets.shared.hidden ? "eye" : "eye.slash") { Pets.shared.hidden.toggle() }; m.addItem(.separator()) }
+        if !Pets.shared.list.isEmpty { Pets.shared.menu(into: m); m.addItem(.separator()) }
         if Updater.shared.step == .found || Updater.shared.step == .ready { m.act("Có bản \(Updater.shared.release?.version ?? "")…", "arrow.down.circle") { AskWindow.shared.show(front: true) } }
         m.act("Cài đặt…", "gearshape") { self.openSettings() }.keyEquivalent = ","
         m.act("Thoát Dock Studio", "power") { NSApp.terminate(nil) }.keyEquivalent = "q"

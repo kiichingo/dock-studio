@@ -66,6 +66,26 @@ save('tabby', 'tail', C.get((10, 13)), C); save('tabby', 'body', C.get((14, 21),
 save('tabby', 'head', C.get((14, 18), (22, 23), 27, 28), C, clip=CH, sil=silC, over=p('M0 13.2C3.4 12.6 6.4 13.2 8.6 14.8C10 16 9.6 18 8 19H0Z', 'FFF1DF', 0.95), extra=C.get(29, 30) + p('M8.1 8.2V6C9.6 7.4 10.7 8.8 11.2 10.4Z', 'F6B7A4', 0.75))
 legs('tabby', 8.2, ('F3A35C', 'E08F58'), ('C9764A', 'C2704E'), 'FFF1DF')
 
+# Vằn dọc mình kiểu mèo mướp ta
+VAN = '<g stroke="#3F3D3A" stroke-opacity="0.75" stroke-width="0.95" stroke-linecap="round" fill="none"><path d="M14.2 16.4C14.6 18.2 14.3 20 13.6 21.4"/><path d="M16.9 17.6C17.2 19.2 16.9 20.6 16.3 21.8"/><path d="M19.6 17.8C20 19.2 19.8 20.6 19.2 21.8"/><path d="M22.4 17.2C22.9 18.8 22.8 20.4 22.2 21.6"/><path d="M25 16.6C25.6 18 25.6 19.6 25.1 20.8"/></g>'
+# Mèo mướp xám (mèo ta) và mèo đen: cùng hình mèo mướp, đổi màu theo độ sáng nên vằn vẫn rõ
+for k, tone, chin, near, far, sock in (
+    ('gray', [(0, '2A2927'), (0.45, '3F3D3A'), (0.62, '85817A'), (0.8, 'B0ABA1'), (1, 'D6D1C6')], 'EFEAE0', ('A09B91', '87827A'), ('6E6A63', '625E58'), None),
+    ('black', [(0, '0E0E12'), (0.45, '1D1D23'), (0.62, '2B2B33'), (0.8, '3C3C46'), (1, '565663')], '3A3A44', ('30303A', '24242C'), ('1E1E25', '18181E'), None)):
+    tint = ramp(tone); stripes = k == 'gray'
+    save(k, 'tail', C.get((10, 13)), C, tint); save(k, 'body', C.get((14, 21), (24, 26)) if stripes else C.get((14, 21)), C, tint, clip=CB, sil=silC if stripes else None, over=VAN if stripes else '')
+    save(k, 'head', C.get((14, 18), (22, 23), 27, 28) if stripes else C.get((14, 18)), C, tint, clip=CH, sil=silC, over=p('M0 13.2C3.4 12.6 6.4 13.2 8.6 14.8C10 16 9.6 18 8 19H0Z', chin, 0.95 if stripes else 0.5), extra=re.sub(r'url\([^)]*\)', '#E08C94' if stripes else '#7A6470', C.get(29)) + p('M8.1 8.2V6C9.6 7.4 10.7 8.8 11.2 10.4Z', 'F0AFAA' if stripes else '7E5A66', 0.8))
+    legs(k, 8.2, near, far, sock)
+
+# Mèo Anh lông ngắn: vẽ mới, mình tròn, má phính, tai nhỏ, đuôi mập
+def van(ds, w, c, o=1): return f'<g stroke="#{c}" stroke-opacity="{o}" stroke-width="{w}" stroke-linecap="round" fill="none">' + ''.join(f'<path d="{d}"/>' for d in ds) + '</g>'
+V = '5C6672'
+raw('british', 'tail', '<path d="M25.6 17.6C28.6 17 29.6 14.4 29 11.8C28.6 9.8 29.4 8.6 30.4 8.4" stroke="url(#a)" stroke-width="3.6" stroke-linecap="round" fill="none"/>' + van(['M27.4 14.6L30.8 15.2', 'M27.3 11.6L30.8 11.4'], 1, V, 0.8) + '<circle cx="30.4" cy="8.5" r="1.75" fill="#5C6672"/>', lin('a', '8A95A2', 'A3ADB8', 8, 18))
+raw('british', 'body', '<path id="b" d="M6.8 19C6.8 14.6 9.6 12.4 13.6 12C17 11.6 21 11.6 24 12.8C27.8 14.2 29.6 17.2 29.4 20.4C29.2 24.4 26.6 26.8 22.6 26.8H13C9 26.8 6.8 23.6 6.8 19Z" fill="url(#a)"/><path d="M7.4 21.6C10 24.2 15 25 19.6 24.8C23.6 24.6 27 23.8 29 22.2C28 25.2 25.8 26.8 22.6 26.8H13C10 26.8 8 24.8 7.4 21.6Z" fill="#76818E" fill-opacity="0.55"/><path d="M7 17.4C8.6 19 9.4 21.6 8.8 24.2C7.4 22.8 6.6 20.4 7 17.4Z" fill="#D5DBE1" fill-opacity="0.7"/>' + van(['M15.4 12.3C15.9 14.2 15.7 16.2 14.9 18', 'M18.7 12.1C19.4 14.4 19.3 16.8 18.4 18.9', 'M22 12.5C22.9 14.6 22.9 17 22 19', 'M25.1 13.6C26.1 15.2 26.4 17 25.9 18.6'], 1.15, V, 0.8), lin('a', 'AAB4BF', '8E99A6', 12, 27))
+raw('british', 'head', '<path d="M7.6 6.4C7.4 4.2 8 2.9 9 2.9C10.6 3 12.2 4.8 12.8 7.4Z" fill="#8E99A6"/><path d="M8.8 6.2C8.7 4.9 9 4.2 9.4 4.2C10.2 4.3 11.1 5.4 11.4 6.8Z" fill="#E8B4B0"/><path d="M1.9 12.6C1.7 8.4 4.6 5.3 8.8 5.3C13 5.3 15.6 8.4 15.6 12.2C15.6 16.4 12.8 18.7 8.6 18.7C4.8 18.7 2.2 16.6 1.9 12.6Z" fill="url(#a)"/><path d="M2 13.4C3 12.5 4.8 12.5 6.2 13.5C7.8 14.7 7.9 16.8 6.5 18.3C4 17.6 2.3 15.9 2 13.4Z" fill="#E6EAEE" fill-opacity="0.95"/>' + van(['M6 5.9L6.2 7.6', 'M8.1 5.5L8.2 7.5', 'M10.3 5.8L10.1 7.6'], 0.75, V, 0.85) + van(['M14.9 10.6L12.6 11.2', 'M15.2 13L12.7 13.1', 'M14.4 15.4L12.4 14.9'], 0.8, V, 0.75) + '<path d="M2.1 12.3C1.7 12.4 1.7 13 2 13.5C2.3 14 2.8 14 3.1 13.6C3.5 13 3.1 12.2 2.1 12.3Z" fill="#C97F86"/>', lin('a', 'AEB8C2', '95A0AC', 5, 19))
+raw('british', 'earfar', '<path d="M3.6 8C3.3 5.4 3.8 4 4.6 3.9C6 4 7.4 5.6 7.8 7.4Z" fill="#76818E"/>', '')
+legs('british', 6.2, ('9BA6B2', '8792A0'), ('6E7986', '626D7A'), None, 4.1, ('A3ADB8', '8792A0'))
+
 # Mèo tam thể: nền trắng, mảng cam và đen
 white = ramp([(0, '8F7F86'), (0.45, 'CFC0C2'), (0.62, 'F1E8E4'), (0.8, 'FFFDFA'), (1, 'FFFFFF')])
 OR, BK = 'F0984A', '3D3438'
@@ -109,7 +129,7 @@ save('rabbit', 'earfar', R.get((18, 24)), R, rb)
 save('rabbit', 'head', R.get((34, 38), (41, 43)), R, rb, clip=RH, extra='<path d="M12.4 9.7C12.2 8.2 13.4 7.3 14.5 7.25L19.7 6.9C21.6 6.9 21.6 9.7 19.7 9.7Z" fill="#F2A6A0"/><path d="M2.47 14.65C1.9 14.7 1.95 15.4 2.2 16C2.5 16.8 2.9 16.8 3.2 16.4C3.7 15.6 3.4 14.6 2.47 14.65Z" fill="#E8848A"/>')
 
 # Tai bên xa của mèo và cáo
-for k, a, b in (('tabby', 'DE8C4C', 'F3B9A6'), ('calico', 'E08A40', 'F3B9A6'), ('fox', '3A2430', '7A4A4A')):
+for k, a, b in (('tabby', 'DE8C4C', 'F3B9A6'), ('calico', 'E08A40', 'F3B9A6'), ('fox', '3A2430', '7A4A4A'), ('gray', '77736C', 'DDAFA6'), ('black', '1A1A20', '5A4450')):
     raw(k, 'earfar', f'<path d="M3.7 9.8L4 5.2C4 4.4 4.9 4.2 5.4 4.8L9 8.8Z" fill="#{a}"/><path d="M4.8 8.4L4.9 6.4L6.8 8.4Z" fill="#{b}"/>', '')
 
 # Vịt: giữ nguyên hình gốc

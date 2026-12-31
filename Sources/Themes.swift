@@ -81,8 +81,8 @@ struct RiverSurface: Seen {
         p.addQuadCurve(to: CGPoint(x: tr, y: top), control: CGPoint(x: 0, y: top))
         var x = tr
         while x < w - tr {
-            let u = x / w
-            p.addLine(to: CGPoint(x: x, y: top - water.height(u, w) * lift - (phase == 0 ? 0 : 1.6 * sin(x * 0.034 + water.time * 0.5 + phase) * min(1, min(u, 1 - u) * w / 46))))
+            let u = x / Double(w)
+            p.addLine(to: CGPoint(x: x, y: top - water.height(u, Double(w)) * lift - (phase == 0 ? 0 : 1.6 * sin(x * 0.034 + water.time * 0.5 + phase) * min(1, min(u, 1 - u) * Double(w) / 46))))
             x += 4
         }
         p.addLine(to: CGPoint(x: w - tr, y: top))
@@ -96,35 +96,39 @@ struct RiverSurface: Seen {
     }
 
     var seen: some View {
-        Canvas { g, s in
+        Canvas { g, s in paint(&g, s) }
+    }
+    private func waterLayer(_ l: inout GraphicsContext, _ s: CGSize, _ top: Double, _ main: Path, _ c: (top: Color, bottom: Color)) {
+        l.clip(to: main)
+        l.drawLayer { m in m.opacity = 0.26; Shore.draw(m, s.width, top + 2, k, hour, mirror: true) }
+        // Vệt sáng của mặt trời hoặc mặt trăng, vị trí ngang là giờ trong ngày.
+        let night = River.isNight(hour)
+        let light: Color = night ? Color(hex: 0xDDE6FF) : Color(hex: 0xFFE9BE)
+        let cx = s.width * (night ? (hour < 12 ? hour + 24 - 18 : hour - 18) / 12 : (hour - 6) / 12).clamped(0.04, 0.96)
+        for k in 0..<9 {
+            let y = top + 6 + Double(k) * (s.height - top) / 9.5
+            let half = (7 + Double(k) * 2.6) * (0.75 + 0.25 * sin(water.time * 0.9 + Double(k) * 1.9))
+            let dx = 3 * sin(water.time * 0.6 + Double(k) * 2.3)
+            l.fill(Path(roundedRect: CGRect(x: cx + dx - half, y: y, width: half * 2, height: 1.8), cornerRadius: 1), with: .color(light.opacity(0.42 - Double(k) * 0.03)))
+        }
+        // Hai lớp nước sâu hơn.
+        for (k, a) in [(0.0, 0.10), (1.0, 0.14)] {
+            var p = Path(); let y0 = top + (s.height - top) * (0.46 + 0.24 * k)
+            p.move(to: CGPoint(x: 0, y: s.height)); var x = 0.0
+            while x <= s.width + 8 { p.addLine(to: CGPoint(x: x, y: y0 + 3 * sin(x * 0.016 + water.time * (0.35 + 0.2 * k) + k * 2) + 1.5 * sin(x * 0.041 - water.time * 0.4))); x += 8 }
+            p.addLine(to: CGPoint(x: s.width, y: s.height)); p.closeSubpath()
+            l.fill(p, with: .color(c.bottom.opacity(a * 3)))
+        }
+    }
+    // Tách khỏi `seen` vì closure quá dài khiến trình biên dịch không type-check nổi trong thời gian hợp lý.
+    private func paint(_ g: inout GraphicsContext, _ s: CGSize) {
             _ = frame
             let c = River.colors(hour), top = 10.0
             let back = body(s, top: top - 2, lift: 0.5, phase: 1.7)
             g.fill(back, with: .color(c.top.opacity(0.55)))
             let main = body(s, top: top, lift: 1, phase: 0)
             g.fill(main, with: .linearGradient(Gradient(colors: [c.top, c.bottom]), startPoint: CGPoint(x: 0, y: top), endPoint: CGPoint(x: 0, y: s.height)))
-            g.drawLayer { l in
-                l.clip(to: main)
-                l.drawLayer { m in m.opacity = 0.26; Shore.draw(m, s.width, top + 2, k, hour, mirror: true) }
-                // Vệt sáng của mặt trời hoặc mặt trăng, vị trí ngang là giờ trong ngày.
-                let night = River.isNight(hour)
-                let light: Color = night ? Color(hex: 0xDDE6FF) : Color(hex: 0xFFE9BE)
-                let cx = s.width * (night ? (hour < 12 ? hour + 24 - 18 : hour - 18) / 12 : (hour - 6) / 12).clamped(0.04, 0.96)
-                for k in 0..<9 {
-                    let y = top + 6 + Double(k) * (s.height - top) / 9.5
-                    let half = (7 + Double(k) * 2.6) * (0.75 + 0.25 * sin(water.time * 0.9 + Double(k) * 1.9))
-                    let dx = 3 * sin(water.time * 0.6 + Double(k) * 2.3)
-                    l.fill(Path(roundedRect: CGRect(x: cx + dx - half, y: y, width: half * 2, height: 1.8), cornerRadius: 1), with: .color(light.opacity(0.42 - Double(k) * 0.03)))
-                }
-                // Hai lớp nước sâu hơn.
-                for (k, a) in [(0.0, 0.10), (1.0, 0.14)] {
-                    var p = Path(); let y0 = top + (s.height - top) * (0.46 + 0.24 * k)
-                    p.move(to: CGPoint(x: 0, y: s.height)); var x = 0.0
-                    while x <= s.width + 8 { p.addLine(to: CGPoint(x: x, y: y0 + 3 * sin(x * 0.016 + water.time * (0.35 + 0.2 * k) + k * 2) + 1.5 * sin(x * 0.041 - water.time * 0.4))); x += 8 }
-                    p.addLine(to: CGPoint(x: s.width, y: s.height)); p.closeSubpath()
-                    l.fill(p, with: .color(c.bottom.opacity(a * 3)))
-                }
-            }
+            g.drawLayer { l in waterLayer(&l, s, top, main, c) }
             // Mép nước bắt sáng.
             var crest = Path(); var x = radius; var first = true
             while x < s.width - radius {
@@ -133,7 +137,6 @@ struct RiverSurface: Seen {
                 x += 4
             }
             g.stroke(crest, with: .color(.white.opacity(0.5)), lineWidth: 1.1)
-        }
     }
 }
 

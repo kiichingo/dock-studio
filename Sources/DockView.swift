@@ -48,7 +48,7 @@ struct DockLive: Seen {
                 Canvas { g, _ in
                     _ = n
                     if scene { g.scoped { l in l.translateBy(x: x0 - L, y: y); Pen.framed(l, w, h, k) { Pen(g: $0, w: w, h: h, k: k, t: state.time, cursor: state.cursor * w, pull: state.pull, playing: playing, cars: cars, groups: groups, shape: shape, air: $1).draw(th) } } }
-                    if pets { PetLayer.draws &+= 1; for a in p.actors { g.scoped { l in l.translateBy(x: -L, y: 0); PetLayer.draw(l, a, p.scale(a, k)) } } }
+                    if pets { PetLayer.draws &+= 1; for a in p.actors.filter({ $0.zoom < 1.01 }) + p.actors.filter({ $0.zoom >= 1.01 }) { g.scoped { l in l.translateBy(x: -L, y: 0); PetLayer.draw(l, a, p.drawn(a, k)) } } }
                 }.frame(width: R - L, height: H).offset(x: L)
             }
             if pets, let g = p.game { ToyLayer(g: g, ground: p.actor(g.lead)?.ground ?? p.ground(state), k: k) }
@@ -120,7 +120,7 @@ struct PetName: Seen {
     var state: DockState
     var seen: some View {
         let _ = state.frame
-        if let id = state.petHover, let a = Pets.shared.actor(id), let d = Pets.shared.data(id) { let t = "\(d.name): \((Pets.shared.mood[id] ?? "").lowercased())"; Label1(text: t).fixedSize().position(x: Label1.fit(t, a.x, state.wide), y: DockController.windowH - a.ground - a.y - 62 * Pets.shared.scale(a, state.k)) }
+        if let id = state.petHover, let a = Pets.shared.actor(id), let d = Pets.shared.data(id) { let t = "\(d.name): \((Pets.shared.mood[id] ?? "").lowercased())"; Label1(text: t).fixedSize().position(x: Label1.fit(t, a.x, state.wide), y: max(14, DockController.windowH - a.ground - a.y - 62 * Pets.shared.drawn(a, state.k))) }
     }
 }
 
@@ -276,6 +276,7 @@ struct WidgetTile: Seen {
                 Text(w.failed ? "Mất kết nối" : w.temp == nil ? "Đang tải" : Weather.text(w.code)).font(f(11)).foregroundStyle(look.sub)
             }.padding(.horizontal, 6 * k)
         case .quota: quota
+        case .mine(let n): mine(n)
         case .system:
             let s = SystemStats.shared
             VStack(spacing: 5 * k) {

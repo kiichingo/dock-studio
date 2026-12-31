@@ -6,7 +6,7 @@ extension WidgetKind {
     static func width(_ n: Int) -> Double { cell * Double(n) + gap * Double(n - 1) }
     /// Cỡ mặc định, gần với cỡ của bản trước.
     var natural: Int { switch self { case .music, .calendar: 3; case .clipboard: 1; default: 2 } }
-    var sizes: ClosedRange<Int> { switch self { case .music, .calendar, .weather, .system, .quota: 1...4; default: 1...3 } }
+    var sizes: ClosedRange<Int> { switch self { case .music, .calendar, .weather, .system, .quota, .mine: 1...4; default: 1...3 } }
     func note(_ n: Int) -> String {
         switch (self, n) {
         case (.music, 1): "Bìa đĩa"; case (.music, 2): "Bìa đĩa và nút phát"; case (.music, 3): "Bìa đĩa, tên bài"; case (.music, _): "Tên bài, nút tới và lui"
@@ -18,7 +18,8 @@ extension WidgetKind {
         case (.clipboard, 1): "Số đoạn đã chép"; case (.clipboard, 2): "Số đoạn, có nhãn"; case (.clipboard, _): "Đoạn chép gần nhất"
         case (.voice, 1): "Nút micro"; case (.voice, 2): "Nút ghi, thời gian"; case (.voice, _): "Nút ghi, sóng âm"
         case (.capture, 1): "Nút máy ảnh"; case (.capture, 2): "Chụp vùng"; case (.capture, _): "Chụp vùng, cả màn hình, quay"
-        case (.quota, 1): "Vòng ngoài Claude, vòng trong Codex"; case (.quota, 2): "Hai vòng phần trăm"; case (.quota, 3): "Hai thanh phần trăm"; case (.quota, _): "Phần trăm, giờ làm mới"
+        case (.quota, 1): "Mỗi dịch vụ một vòng"; case (.quota, 2): "Hai vòng phần trăm"; case (.quota, 3): "Hai hoặc ba thanh phần trăm"; case (.quota, _): "Phần trăm, giờ làm mới"
+        case (.mine, 1): "Giá trị"; case (.mine, 4): "Giá trị, ghi chú, hai dòng đầu"; case (.mine, _): "Giá trị và ghi chú"
         case (.pet, 1): "Chân dung"; case (.pet, 2): "Tên, tâm trạng"; case (.pet, _): "Tâm trạng, độ no, độ vui"
         }
     }

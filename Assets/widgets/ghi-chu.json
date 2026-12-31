@@ -1,0 +1,11 @@
+{
+  "title": "Ghi chú",
+  "icon": "note.text",
+  "color": "#F2B544",
+  "value": "Sửa tệp này",
+  "note": "Lưu lại là thẻ đổi theo",
+  "rows": [
+    { "label": "Việc một", "value": "Xong" },
+    { "label": "Việc hai", "value": "60%", "progress": 0.6 }
+  ]
+}

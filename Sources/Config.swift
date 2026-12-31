@@ -1,8 +1,32 @@
 import SwiftUI
 import Observation
 
-enum WidgetKind: String, Codable, CaseIterable, Identifiable {
+enum WidgetKind: Hashable, CaseIterable, Identifiable {
     case music, calendar, clock, weather, system, focus, clipboard, voice, capture, pet, quota
+    case mine(String)       // tên tệp trong thư mục widgets, xem Mine.swift
+    static let builtin: [WidgetKind] = [.music, .calendar, .clock, .weather, .system, .focus, .clipboard, .voice, .capture, .pet, .quota]
+    static var allCases: [WidgetKind] { builtin + Mine.shared.files.map { .mine($0) } }
+    init?(rawValue s: String) {
+        if s.hasPrefix("my:"), s.count > 3 { self = .mine(String(s.dropFirst(3))); return }
+        guard let k = Self.builtin.first(where: { $0.rawValue == s }) else { return nil }; self = k
+    }
+    var rawValue: String {
+        switch self {
+        case .music: "music"
+        case .calendar: "calendar"
+        case .clock: "clock"
+        case .weather: "weather"
+        case .system: "system"
+        case .focus: "focus"
+        case .clipboard: "clipboard"
+        case .voice: "voice"
+        case .capture: "capture"
+        case .pet: "pet"
+        case .quota: "quota"
+        case .mine(let n): "my:" + n
+        }
+    }
+    var mine: String? { if case .mine(let n) = self { return n }; return nil }
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -10,6 +34,7 @@ enum WidgetKind: String, Codable, CaseIterable, Identifiable {
         case .system: "Hệ thống"; case .focus: "Tập trung"; case .clipboard: "Bảng nhớ tạm"
         case .voice: "Ghi âm"; case .capture: "Chụp và quay màn hình"; case .pet: "Thú nuôi"
         case .quota: "Hạn mức AI"
+        case .mine(let n): Mine.title(n)
         }
     }
     var detail: String {
@@ -22,9 +47,10 @@ enum WidgetKind: String, Codable, CaseIterable, Identifiable {
         case .focus: "Hẹn giờ tập trung, thuyền trôi theo phiên"
         case .clipboard: "20 đoạn chữ đã chép gần nhất"
         case .voice: "Ghi micro hoặc tiếng của máy, nghe lại ngay trên dock"
-        case .quota: "Claude và Codex đã dùng bao nhiêu, bao giờ làm mới"
+        case .quota: "Claude, Codex, Antigravity, Copilot đã dùng bao nhiêu, bao giờ làm mới"
         case .pet: "Cho ăn, chơi bóng, vuốt ve bạn nhỏ trên dock"
         case .capture: "Ảnh và video theo vùng, cửa sổ hoặc cả màn hình"
+        case .mine(let n): "Tự nạp từ tệp \(n)"
         }
     }
     var symbol: String {
@@ -33,6 +59,7 @@ enum WidgetKind: String, Codable, CaseIterable, Identifiable {
         case .system: "cpu"; case .focus: "timer"; case .clipboard: "doc.on.clipboard"
         case .voice: "mic"; case .capture: "camera.viewfinder"; case .pet: "pawprint"
         case .quota: sign("gauge.medium", "gauge")
+        case .mine: "puzzlepiece.extension"
         }
     }
 }
@@ -55,6 +82,23 @@ struct Workspace: Codable, Identifiable, Equatable {
     var folders: [String]
     var widgets: [WidgetKind]
     var spans: [String: Int]? = nil      // cỡ thẻ theo ô; để trống thì dùng cỡ mặc định
+}
+
+/// Bản Dock Studio gốc gặp tên tiện ích lạ trong `widgets` là bỏ cả cấu hình, nên thẻ tự nạp chỉ nằm ở khoá riêng `order`.
+extension Workspace {
+    private enum Key: String, CodingKey { case id, name, symbol, apps, folders, widgets, spans, order }
+    init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: Key.self)
+        let base = try c.decode([String].self, forKey: .widgets).compactMap(WidgetKind.init(rawValue:)), all = try c.decodeIfPresent([String].self, forKey: .order)?.compactMap(WidgetKind.init(rawValue:))
+        self.init(id: try c.decode(String.self, forKey: .id), name: try c.decode(String.self, forKey: .name), symbol: try c.decode(String.self, forKey: .symbol), apps: try c.decode([String].self, forKey: .apps), folders: try c.decode([String].self, forKey: .folders),
+                  widgets: all.map { $0.filter { $0.mine == nil } == base ? $0 : base + $0.filter { $0.mine != nil } } ?? base, spans: try c.decodeIfPresent([String: Int].self, forKey: .spans))
+    }
+    func encode(to e: Encoder) throws {
+        var c = e.container(keyedBy: Key.self); let base = widgets.filter { $0.mine == nil }
+        try c.encode(id, forKey: .id); try c.encode(name, forKey: .name); try c.encode(symbol, forKey: .symbol); try c.encode(apps, forKey: .apps); try c.encode(folders, forKey: .folders)
+        try c.encode(base.map(\.rawValue), forKey: .widgets); try c.encodeIfPresent(spans, forKey: .spans)
+        if base.count != widgets.count { try c.encode(widgets.map(\.rawValue), forKey: .order) }
+    }
 }
 
 struct Config: Codable {
@@ -99,6 +143,7 @@ struct Config: Codable {
     var pets: [PetData] = []
     var petSize = 1.0
     var petsHidden = false
+    var quotas = ["claude", "codex"]       // dịch vụ trên thẻ hạn mức, theo thứ tự
     var addedPet = false
 }
 
