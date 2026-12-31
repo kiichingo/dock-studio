@@ -276,6 +276,7 @@ struct WidgetTile: Seen {
                 Text(w.failed ? "Mất kết nối" : w.temp == nil ? "Đang tải" : Weather.text(w.code)).font(f(11)).foregroundStyle(look.sub)
             }.padding(.horizontal, 6 * k)
         case .quota: quota
+        case .mine(let n): mine(n)
         case .system:
             let s = SystemStats.shared
             VStack(spacing: 5 * k) {

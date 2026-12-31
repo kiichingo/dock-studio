@@ -468,6 +468,16 @@ final class DockController: NSObject {
             }
             if k == .pet, !Pets.shared.list.isEmpty { m.act(Pets.shared.hidden ? "Hiện thú" : "Ẩn thú", Pets.shared.hidden ? "eye" : "eye.slash") { Pets.shared.hidden.toggle() }; m.addItem(.separator()) }
             if k == .voice { m.act(Voice.shared.on ? "Dừng ghi âm" : "Bắt đầu ghi âm", "mic") { Voice.shared.toggle() }; m.addItem(.separator()) }
+            if k == .quota {
+                Quota.shared.scan(); let i = NSMenuItem(title: "Dịch vụ", action: nil, keyEquivalent: ""), l = NSMenu(), on = QuotaService.chosen; l.autoenablesItems = false
+                for s in Quota.shared.options { let x = l.act(s.title, nil) { Quota.shared.toggle(s) }; x.state = on.contains(s) ? .on : .off; x.isEnabled = on != [s] }
+                i.submenu = l; i.image = NSImage(systemSymbolName: "checklist", accessibilityDescription: nil); m.addItem(i); m.act("Hỏi lại", "arrow.clockwise") { Quota.shared.refresh() }; m.addItem(.separator())
+            }
+            if let n = k.mine {
+                m.act("Làm mới", "arrow.clockwise") { Mine.shared.refresh(n) }
+                if let u = Mine.shared[n].data?.link { m.act("Mở liên kết", "arrow.up.right.square") { NSWorkspace.shared.open(u) } }
+                m.act("Hiện tệp trong Finder", "folder") { NSWorkspace.shared.activateFileViewerSelecting([Mine.url(n)]) }; m.addItem(.separator())
+            }
             if let i = st.ws.widgets.firstIndex(of: k) {
                 if i > 0 { m.act("Dời sang trái", "arrow.left") { st.ws.widgets.swapAt(i, i - 1) } }
                 if i < st.ws.widgets.count - 1 { m.act("Dời sang phải", "arrow.right") { st.ws.widgets.swapAt(i, i + 1) } }
@@ -479,7 +489,7 @@ final class DockController: NSObject {
         default:
             m.act("Sắp xếp tiện ích…", "square.grid.2x2") { AppDelegate.shared.openSettings(.widgets) }
             let w = NSMenuItem(title: "Thêm tiện ích", action: nil, keyEquivalent: ""); let sub = NSMenu()
-            for k in WidgetKind.allCases where !st.ws.widgets.contains(k) { sub.act(k.title, k.symbol) { st.ws.widgets.append(k) } }
+            Mine.shared.scan(); for k in WidgetKind.allCases where !st.ws.widgets.contains(k) { sub.act(k.title, k.symbol) { st.ws.widgets.append(k) } }
             w.submenu = sub; w.image = NSImage(systemSymbolName: "plus.square", accessibilityDescription: nil); w.isEnabled = !sub.items.isEmpty; m.addItem(w)
             if !Pets.shared.list.isEmpty { m.act(Pets.shared.hidden ? "Hiện thú" : "Ẩn thú", Pets.shared.hidden ? "eye" : "eye.slash") { Pets.shared.hidden.toggle() } }
             let h = NSMenuItem(title: "Khi có cửa sổ che", action: nil, keyEquivalent: ""); let hs = NSMenu()

@@ -2,6 +2,13 @@
 
 Bản mới nhất ở trên cùng. Tải tại [trang phát hành](https://github.com/kiichingo/dock-studio/releases).
 
+## Chưa phát hành
+
+- Tiện ích tự nạp: mỗi tệp JSON hoặc script trong thư mục `widgets` là một thẻ trên dock.
+- Thẻ Hạn mức AI chọn được dịch vụ và thứ tự hiện: Claude, Codex, Antigravity, GitHub Copilot (qua `omp`), hoặc dịch vụ khác bằng script trong thư mục `quota`.
+- Sửa thẻ hạn mức không đọc được số từ Claude Code bản mới và Codex 0.139.
+- `build.sh` dựng được bằng Command Line Tools khi máy không có Xcode.
+
 ## 1.2.4 (31/12/2026)
 
 - Sửa lỗi nền và cảnh lệch khỏi icon khi dock gần đầy màn hình, nhất là lúc chọn More Space.

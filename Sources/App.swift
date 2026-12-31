@@ -106,6 +106,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self?.docks.forEach { if $0.overview != o { $0.overview = o } } }
         every(2) { if self.uses(.system) { SystemStats.shared.tick() } }
         every(2) { if self.uses(.music), !self.fakeMouse || ProcessInfo.processInfo.environment["BEN_MEDIA"] == "nghe" { let a = CACurrentMediaTime(); Music.shared.listen(); if ProcessInfo.processInfo.environment["BEN_LOG"] != nil { print("NGHE", String(format: "%.2f ms", (CACurrentMediaTime() - a) * 1000), Music.shared.title, Music.shared.playing, Music.shared.source?.name ?? ""); fflush(stdout) } } }
+        every(5) { [weak self] in self?.refreshMine() }
         every(0.8) { if self.uses(.clipboard) { Clipboard.shared.tick() } }
         every(60) { Updater.shared.tick() }; DispatchQueue.main.asyncAfter(deadline: .now() + 20) { Updater.shared.tick() }
         every(30) { [weak self] in self?.refreshWidgets(); Trash.shared.tick(); Agenda.shared.reload(); self?.docks.forEach { $0.minuteTick() } }
@@ -194,12 +195,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if ProcessInfo.processInfo.environment["BEN_HOME"] == nil { guard (try? p.run()) != nil else { return } }      // lúc thử thì chỉ thoát, không mở app thật
         relaunching = true; NSApp.terminate(nil)
     }
-    func applicationWillTerminate(_ n: Notification) { Store.shared.saveNow(); if !relaunching { SystemDock.restore() } }
+    func applicationWillTerminate(_ n: Notification) { Mine.shared.stop(); Store.shared.saveNow(); if !relaunching { SystemDock.restore() } }
     func applicationShouldHandleReopen(_ s: NSApplication, hasVisibleWindows f: Bool) -> Bool { openSettings(); return false }
 
     private func every(_ t: Double, _ f: @escaping () -> Void) { let x = Timer(timeInterval: t, repeats: true) { _ in f() }; x.tolerance = t * 0.2; RunLoop.main.add(x, forMode: .common); timers.append(x) }
     private func uses(_ k: WidgetKind) -> Bool { Store.shared.ws.widgets.contains(k) || Arranger.shared.editing && k != .clipboard }
-    private func refreshWidgets() { if uses(.weather) { Weather.shared.tick() }; if uses(.system) { SystemStats.shared.tick() }; if uses(.quota), !fakeMouse || ProcessInfo.processInfo.environment["BEN_QUOTA"] != nil { Quota.shared.tick() } }
+    /// Mở bảng chọn chỉ liệt kê tệp; tệp chỉ được chạy khi thẻ đã nằm trên dock.
+    private func refreshMine() { let l = Store.shared.ws.widgets.compactMap(\.mine); if !l.isEmpty || Arranger.shared.editing { Mine.shared.tick(l) } }
+    private func refreshWidgets() { refreshMine(); if uses(.weather) { Weather.shared.tick() }; if uses(.system) { SystemStats.shared.tick() }; if uses(.quota), !fakeMouse || ProcessInfo.processInfo.environment["BEN_QUOTA"] != nil { Quota.shared.tick() } }
     let fakeMouse = ProcessInfo.processInfo.environment["BEN_MOUSE"] != nil
     private func moved() { if fakeMouse { return }; let p = NSEvent.mouseLocation; docks.forEach { $0.pointer(p) } }
     /// Những phần cấu hình làm đổi bố cục dock.
@@ -360,6 +363,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         var ok = true; for k in WidgetKind.allCases { s.ws.widgets = [k]; var last = 0.0; for n in k.sizes { s.ws.setSpan(k, n); c.rebuild(); let w = c.slot(id: "w:" + k.rawValue)!.w; ok = ok && w > last; last = w } }; check("mọi cỡ đều đổi bề rộng", ok)
         s.ws.widgets = [.music]; s.ws.setSpan(.music, 1); c.rebuild(); p = mid(.music); v.mouseDown(with: ev(.leftMouseDown, p)); v.mouseUp(with: ev(.leftMouseUp, p)); check("thẻ 1×1 bấm mở bảng", Popup.shared.isOpen); Popup.shared.close()
         let old = #"{"id":"x","name":"a","symbol":"star","apps":[],"folders":[],"widgets":["music"]}"#; check("đọc cấu hình cũ", (try? JSONDecoder().decode(Workspace.self, from: Data(old.utf8)))?.span(.music) == 3)
+        var mw = Workspace(name: "a", symbol: "star", apps: [], folders: [], widgets: [.mine("a.sh"), .music, .mine("b.json"), .clock]); mw.setSpan(.mine("a.sh"), 4)
+        let md = (try? JSONEncoder().encode(mw)) ?? Data(), mj = (try? JSONSerialization.jsonObject(with: md)) as? [String: Any]
+        check("thẻ tự nạp lưu rồi đọc lại đúng thứ tự, bản gốc vẫn đọc được", (try? JSONDecoder().decode(Workspace.self, from: md)) == mw && mj?["widgets"] as? [String] == ["music", "clock"])
+        check("đọc dữ liệu thẻ tự nạp", MineData.read(Data(##"{"value":42,"progress":3,"color":"#FF0000"}"##.utf8), json: true).map { $0.value == "42" && $0.progress == 1 && $0.color == 0xFF0000 } == true && MineData.read(Data("7 đơn\nhôm nay".utf8), json: false)?.note == "hôm nay" && MineData.read(Data("{hỏng".utf8), json: false) == nil)
         s.ws.widgets = [.music, .pet]; s.ws.spans = nil; c.rebuild()
         let l = [(17, 2, 2026), (6, 2, 2027), (25, 7, 2025), (31, 12, 2026)].map { Lunar.of(day: $0.0, month: $0.1, year: $0.2) }
         check("âm lịch: Tết 2026, Tết 2027, tháng sáu nhuận, hôm 31/12/2026", l.map { "\($0.day)/\($0.month)\($0.leap ? "n" : "")" } == ["1/1", "1/1", "1/6n", "23/11"])
@@ -371,9 +378,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let w = Quota.readClaude("You are currently using your subscription\n\nCurrent session: 12% used · resets 3:30pm \(z)\nCurrent week (all models): 45.5% used · resets Jan 3 at 9am \(z)\nCurrent week (Sonnet only): 3% used\n\nLast 24h", now: now)
         check("hạn mức Claude: đọc ba dòng", w.map(\.name) == ["Phiên 5 giờ", "Tuần này", "Tuần này, Sonnet"] && w.map(\.used) == [12, 45.5, 3])
         check("hạn mức Claude: giờ làm mới", w.first?.resets == now + 9000 && w[1].resets == c.date(from: DateComponents(year: 2027, month: 1, day: 3, hour: 9)) && w[2].resets == nil)
+        check("hạn mức Claude: danh sách khối, ngày có năm", Quota.resultText(Data(#"[{"type":"system"},{"type":"result","result":"abc"}]"#.utf8)) == "abc" && Quota.resultText(Data(#"{"result":"x"}"#.utf8)) == "x" && Quota.when("Jan 3, 2027 at 5am (Asia/Saigon)", now) == Quota.when("Jan 3 at 5am (Asia/Saigon)", now) && Quota.when("Jan 3, 2027 at 5am (Asia/Saigon)", now) != nil)
         check("hạn mức Claude: chưa đăng nhập thì trống", Quota.readClaude("Estimated cost:        $0.0000\nUsage:                 0 input, 0 output").isEmpty)
         let j = try! JSONSerialization.jsonObject(with: Data(#"{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":6,"windowDurationMins":300,"resetsAt":1798875117},"secondary":{"usedPercent":71,"windowDurationMins":10080,"resetsAt":1798975117}}}}"#.utf8)) as! [String: Any], q = Quota.readCodex(j)
         check("hạn mức Codex", q.kind == .ok && q.windows.map(\.name) == ["Phiên 5 giờ", "Tuần này"] && q.tight(now)?.used == 71 && q.tight(Date(timeIntervalSince1970: 1_799_000_000)) == nil)
+        let ag = Quota.readAgy("Gemini Models\tWeekly Limit Remaining\t54%\t2027-01-02T23:03:31Z\nGemini Models\tFive Hour Limit Remaining\t100%\t2026-12-31T16:06:40Z\n")
+        check("hạn mức Antigravity: đổi phần còn lại ra phần đã dùng", ag.map(\.name) == ["Phiên 5 giờ", "Tuần này"] && ag.map(\.used) == [0, 46] && ag[1].resets == Date(timeIntervalSince1970: 1798931011) && Quota.readAgy("Please log in").isEmpty)
+        let oj = try! JSONSerialization.jsonObject(with: Data(#"{"reports":[{"provider":"github-copilot","limits":[{"label":"AI Credits","window":{"id":"monthly","resetsAt":1798761600000},"amount":{"usedFraction":0.25}}]}]}"#.utf8)) as! [String: Any], oq = Quota.readOmp(oj, "github-copilot")
+        check("hạn mức Copilot", oq.windows == [QuotaWindow(name: "AI Credits tháng này", used: 25, resets: Date(timeIntervalSince1970: 1798761600))] && Quota.readOmp(["reports": []], "github-copilot").kind == .signedOut)
+        let cq = Quota.readCustom(Data(##"{"title":"Kimi","color":"#112233","page":"file:///x","windows":[{"name":"Tuần","used":140,"resets":1798761600}]}"##.utf8))
+        check("hạn mức tự thêm", cq?.title == "Kimi" && cq?.color == 0x112233 && cq?.page == nil && cq?.windows.first?.used == 100 && Quota.readCustom(Data("x".utf8)) == nil)
+        let was = QuotaService.chosen; Store.shared.config.quotas = ["claude", "la", "my:a.sh", "copilot"]; Quota.shared.raise(.copilot)
+        check("chọn dịch vụ hạn mức: bỏ tên lạ, đổi thứ tự", QuotaService.chosen == [.claude, .copilot, .custom("a.sh")]); Store.shared.config.quotas = was.map(\.rawValue)
         check("hạn mức Codex: chưa đăng nhập", Quota.readCodex(["error": ["message": "Not logged in"]]).kind == .signedOut)
     }
     private func paceTest(_ check: (String, Bool) -> Void) {

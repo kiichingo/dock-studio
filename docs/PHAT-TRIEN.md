@@ -1,6 +1,6 @@
 # Ghi chú phát triển
 
-Dành cho ai muốn sửa mã hoặc tự dựng app. Cần Xcode 26 trở lên.
+Dành cho ai muốn sửa mã hoặc tự dựng app. Cần Xcode 26 trở lên, hoặc Command Line Tools có SDK macOS 26 (`build.sh` tự chọn). SDK 27 không dùng được với Command Line Tools vì thiếu plugin macro của SwiftUI. `ARCHS=arm64 ./build.sh` chỉ dựng cho chip Apple.
 
 - `./build.sh` dựng app vào `~/Library/Caches/ben-build`.
 - `./build.sh install` dựng rồi cài vào `/Applications/Dock Studio.app`.
@@ -73,6 +73,8 @@ Tệp chạy tên `Ben`, thư mục cài đặt là `~/Library/Application Suppo
 ## Tiện ích
 
 Cài đặt, mục Tiện ích: kéo thẻ xuống dock để thêm, kéo trên dock để đổi chỗ, kéo ra ngoài để bỏ. Cỡ từ 1×1 tới 4×1, lưu theo từng không gian (`Workspace.spans`). Cách bày từng cỡ ở `Sources/Tiles.swift`, kéo thả và bảng chọn ở `Sources/Arrange.swift`. Xem mọi cỡ: `Ben --tile-sheet out.png caurong`.
+- Dịch vụ trên thẻ Hạn mức AI lưu ở khoá `quotas`, theo thứ tự hiện. Thêm dịch vụ có sẵn: một `case` trong `QuotaService`, một hàm hỏi và một hàm đọc trong `Quota`. `agy usage` và `omp usage` không gọi mô hình.
+- Tiện ích tự nạp ở `Sources/Mine.swift`, định dạng ở [TIEN-ICH-TU-NAP.md](TIEN-ICH-TU-NAP.md). Trong cấu hình, `Workspace.widgets` chỉ ghi tiện ích có sẵn, thứ tự đầy đủ nằm ở khoá `order`: bản không có tính năng này gặp tên lạ trong `widgets` là bỏ cả cấu hình.
 
 ## Ẩn hiện và kiểm tra
 - Dock bị giữ hiện khi: đang mở bảng, trình đơn, kéo thả, Mission Control, màn chào, hoặc Cài đặt đang ở phía trước tại mục Giao diện hay Tiện ích. Các mục Cài đặt khác không giữ dock.

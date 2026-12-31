@@ -149,6 +149,11 @@ struct WidgetTab: Seen {
                     if s.config.workspaces.count > 1 { SwiftUI.Picker("Không gian", selection: $s.config.current) { ForEach(s.config.workspaces) { Label($0.name, systemImage: $0.symbol).tag($0.id) } }.labelsHidden().fixedSize() }
                 }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 254), spacing: 18, alignment: .top)], alignment: .leading, spacing: 24) { ForEach(WidgetKind.allCases) { WidgetCard(kind: $0) } }
+                Divider()
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) { Text("Tiện ích tự nạp").font(.system(size: 13, weight: .semibold)); Text("Mỗi tệp JSON hoặc script trong thư mục là một thẻ. Script chỉ chạy khi thẻ đã ở trên dock.").font(.system(size: 11.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }.frame(maxWidth: .infinity, alignment: .leading)
+                    Button("Thêm mẫu") { Mine.shared.addSamples() }; Button("Mở thư mục") { Mine.shared.openFolder() }
+                }
             }.padding(20)
         }
         .onAppear { Arranger.shared.editing = true }.onDisappear { Arranger.shared.editing = false }

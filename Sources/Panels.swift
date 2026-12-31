@@ -70,6 +70,7 @@ struct PopFrame: Seen {
             case .widget(.capture): CapturePanel()
             case .widget(.pet): PetPanel()
             case .widget(.quota): QuotaPanel()
+            case .widget(.mine(let n)): MinePanel(name: n)
             case .folder(let p): FolderPanel(path: p)
             case .workspaces: WorkspacePanel()
             }
